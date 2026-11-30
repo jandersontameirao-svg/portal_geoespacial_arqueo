@@ -452,7 +452,14 @@ export function corridorSheets(layers: Layer[], overlap: number, grid: number, o
   if (!Number.isFinite(overlap) || overlap < 0 || overlap > 30 || !Number.isInteger(grid) || grid < 100 || grid > 50000)
     throw Error("Confira a sobreposição e a grade UTM.");
   const axis = layers.find(layer => layer.id === 15)?.layerData.features;
-  if (axis?.length !== 1 || axis[0].geometry.type !== "LineString") throw Error("Selecione um eixo contínuo.");
+  if (!axis?.length || axis.some(feature => feature.geometry.type !== "LineString")) throw Error("Selecione diretrizes lineares.");
+  if (axis.length > 1) {
+    // Treat each direction separately: no fictitious connector across gaps.
+    const sheets = axis.flatMap(feature => corridorSheets(layers.map(layer =>
+      layer.id === 15 ? {...layer,layerData:{...layer.layerData,features:[feature]}} : layer),overlap,grid,options));
+    if (sheets.length > 480) throw Error("Aumente o denominador da escala para gerar até 480 folhas.");
+    return sheets.map((sheet,index) => ({...sheet,number:index+2,total:sheets.length+1}));
+  }
   const points: Point[] = axis[0].geometry.coordinates.map((point: Point) => utm.forward(point));
   const distances = [0];
   for (let i = 1; i < points.length; i++) distances.push(distances[i-1] + Math.hypot(points[i][0]-points[i-1][0], points[i][1]-points[i-1][1]));
