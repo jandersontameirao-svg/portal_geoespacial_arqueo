@@ -29,6 +29,7 @@ import Observacoes from "./pages/Observacoes";
 import MalhaCampo from "./pages/MalhaCampo";
 import Estudio from "./pages/Estudio";
 import Plantas from "./pages/Plantas";
+import SharePointImport from "./pages/SharePointImport";
 import AtenaChatWidget from "./components/AtenaChatWidget";
 
 function Router() {
@@ -57,6 +58,7 @@ function Router() {
         <Route path="/base-layers" component={BaseLayers} />
         <Route path="/base-layers/viewer" component={BaseLayersViewer} />
         <Route path="/gis-uploads" component={GisUploads} />
+        <Route path="/sharepoint" component={SharePointImport} />
         <Route path="/wms-demo" component={WMSDemo} />
         <Route path="/gis-diagnostics" component={GISDiagnostics} />
         <Route path={"/404"} component={NotFound} />

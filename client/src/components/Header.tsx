@@ -23,6 +23,7 @@ import {
   FileUp,
   Users,
   Database,
+  CloudDownload,
   BarChart3,
   Shield,
   ChevronDown,
@@ -230,6 +231,15 @@ export default function Header() {
                       <div>
                         <span>Gestão e Conexões</span>
                         <p className="text-xs text-slate-500">Cadastro de fontes e bases oficiais</p>
+                      </div>
+                    </DropdownMenuItem>
+                  </Link>
+                  <Link href="/sharepoint">
+                    <DropdownMenuItem className="cursor-pointer">
+                      <CloudDownload className="mr-2 h-4 w-4 text-sky-500" />
+                      <div>
+                        <span>Acervo SharePoint (Coletor)</span>
+                        <p className="text-xs text-slate-500">Navegar e abrir no mapa os arquivos coletados</p>
                       </div>
                     </DropdownMenuItem>
                   </Link>

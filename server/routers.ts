@@ -25,6 +25,7 @@ import { atenaRouter } from "./atenaRouter";
 import { prospectRouter } from "./prospectRouter";
 import { influenceRouter } from "./influenceRouter";
 import { officialRouter } from "./officialRouter";
+import { sharepointRouter } from "./sharepointRouter";
 import { observacoesRouter } from "./observacoesRouter";
 import { connectionsRouter } from "./connectionsRouter";
 import { ibgeLocalRouter } from "./ibgeLocalRouter";
@@ -763,6 +764,7 @@ export const appRouter = router({
   studioPlants: studioPlantsRouter,
   atenaChat: atenaChatRouter,
   geo: geoRouter,
+  sharepoint: sharepointRouter,
 });
 
 export type AppRouter = typeof appRouter;
