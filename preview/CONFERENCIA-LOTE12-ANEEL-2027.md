@@ -2,6 +2,8 @@
 
 Responsável pela análise e pela alteração da prévia: **Codex**, a pedido de Janderson. Consulta: **30/11/2026**. Produção não alterada.
 
+**Atualização posterior na mesma data:** a SE Angicos e os seccionamentos na SE Angicos foram incorporados à prévia. As pendências de cadastro descritas na análise inicial abaixo são superadas, nesse escopo, pela seção de complementação ao final. Permanecem as ressalvas sobre licenciamento, precisão municipal e áreas de obra não confirmadas.
+
 ## Resultado e limite da análise
 
 Os documentos oficiais fornecem uma base substancial para planejar o trabalho: diretrizes, vértices, faixas, relatórios socioambientais R3, estimativas fundiárias R5, fotografias, desenhos R4 e bases geográficas. **Não bastam para declarar o lote completamente cadastrado, licenciado ou com diagnóstico arqueológico concluído.** O KMZ enviado pelo usuário contém apenas as duas diretrizes principais e suas faixas/vértices; não representa sozinho todas as instalações do lote.
@@ -120,3 +122,49 @@ No ambiente raiz da prévia, com os módulos espelhados e dependências já exis
 O renderizador de atlas passa a planejar cada diretriz separadamente e só então numerar as folhas; não desenha um segmento fictício para unir os eixos. Conferência do endpoint local: A3 paisagem, 1:4.500, sobreposição de 10%, grade de 1.000 m — 348 folhas de detalhe planejadas e nenhum aviso retornado. Isso é validação de planejamento, não inspeção de 348 páginas de PDF.
 
 **Próxima validação recomendada:** confrontar a geometria oficial completa antes de novos cruzamentos, atualizar as análises IPHAN e conferir produtos antigos no Estúdio. Mapas, tabelas e atlas históricos não foram automaticamente certificados para o lote ampliado.
+
+## Complementação executada — 30/11/2026
+
+Codex incorporou o polígono `SE_500kV_Angicos.shp`, os dois KMZ de seccionamentos **na SE Angicos** e os dois shapefiles `Diretriz_final` das LTs. O KMZ de seccionamentos na SE Monte Verde foi identificado e excluído desta importação por não integrar a composição do Lote 12 consultada. Originais e estado anterior preservados na pasta privada.
+
+### Divergências conferidas
+
+- Foram comparados **todos os 65 vértices** das LTs com as tabelas dos R3, inclusive pórticos: diferença máxima de 0,780 m, compatível com o arredondamento das coordenadas publicadas.
+- Angicos–Jaguaruana: os vértices V31/V32 do KMZ do usuário diferiam aproximadamente 19,1 m dos oficiais.
+- Jaguaruana–Pecém: foram identificadas alterações nos vértices V3, V4 e V8. O deslocamento do V3 entre arquivos chega a 2.958 m, principalmente ao longo do segmento. O maior desvio bidirecional dos vértices aos segmentos das duas geometrias é de 571,4 m; são métricas diferentes, não uma translação uniforme do eixo.
+- Foram adotados os shapefiles oficiais, corroborados pelas coordenadas do R3. Não se alterou artificialmente a geometria para obter um comprimento informado.
+- A extensão elipsoidal sobre GRS80, calculada pelo método inverso de Vincenty, é **161.425,731 m** e **205.964,906 m**. Arredondadas para centésimos de km, concordam com **161,43 km e 205,96 km**. As extensões planas UTM 24S são 161.445,788 m e 205.899,143 m; não devem ser confundidas com distâncias elipsoidais. Foram conferidas referências independentes de 1° no equador e no meridiano para o cálculo de distância.
+- Os ramais oficiais de João Câmara III–Açu III na SE Angicos medem, em grade UTM, **1.828,382 m e 2.171,133 m**, confirmando o par **1,83/2,17 km** do R3 e contrariando a igualdade sugerida na divulgação inicial.
+- Açu III–Monte Verde apresenta **uma diretriz cartográfica comum de 7.699,721 m**. Não se inventou um segundo eixo para representar dois circuitos. A contagem elétrica de circuitos permanece distinta da geometria disponível.
+
+### Camadas e regras aplicadas
+
+- `Eixo.geojson`: duas LTs oficiais + três diretrizes de seccionamento. Assim o atlas por corredor inclui os seccionamentos.
+- `SE Angicos · ANEEL.geojson`: polígono oficial, aproximadamente **50,568 ha** pelo cálculo geográfico de área utilizado na prévia.
+- `Seccionamentos · ANEEL.geojson`: cópia temática independente, desligada por padrão para evitar desenho duplicado sobre `Eixo`.
+- `Faixas de servidão dos seccionamentos · ANEEL.geojson`: três polígonos originais, desligados por padrão, separados da ADA.
+- **ADA:** união dos buffers de 30 m para cada lado de todas as diretrizes com o polígono real da SE Angicos, sem acrescentar automaticamente 30 m ao terreno da SE. Área aproximada: **23,283 km²**.
+- **AID:** união dos buffers de 250 m em torno das diretrizes e do polígono da SE. Área aproximada: **190,617 km²**.
+- **AII:** municípios IBGE interceptados pelas diretrizes ou pelo polígono da SE; permanecem **17**, com nomes e códigos oficiais. A malha ainda é a versão simplificada IBGE 2024 da prévia.
+
+A expansão da SE Jaguaruana II não foi automaticamente assumida como área de intervenção: permanece necessária a confirmação de escopo e do polígono efetivamente destinado à obra, inclusive pela ressalva de Pacatanha. O projeto agora contém as instalações solicitadas, sem representar confirmação de todas as áreas auxiliares de execução.
+
+### Reprodução e verificação
+
+`completar-lote12-aneel.mts` faz conferência sem modificar o estado por padrão. Com `--apply`, exige que a porta local 46178 esteja livre, guarda backup, aplica uma assinatura SHA-256 dos componentes de origem e grava o estado atomicamente. A trava evita que o servidor ativo volte a salvar sua cópia antiga em memória. Uma segunda aplicação da mesma assinatura é recusada.
+
+No diretório raiz da prévia, com os arquivos extraídos nos caminhos registrados no relatório privado:
+
+```powershell
+node previa-geoportal/node_modules/tsx/dist/cli.mjs completar-lote12-aneel.mts
+# Parar apenas o servidor da prévia antes da aplicação:
+node previa-geoportal/node_modules/tsx/dist/cli.mjs completar-lote12-aneel.mts --apply
+# Reiniciar o servidor e conferir a persistência:
+node validar-complementacao-lote12.cjs
+```
+
+Validações concluídas: cinco diretrizes, 74 vértices dentro de ADA e AID, polígono da SE integralmente coberto pela ADA, ADA contida na AID, 17 municípios com nome/código e sete resultados históricos preservados e desligados. A prévia reaberta mostrou as cinco feições no eixo e as três novas camadas; a visibilidade pessoal de ADA/AID/AII/Eixo/SE foi ligada pela interface.
+
+O planejamento do atlas atualizado em A3 paisagem, 1:4.500, sobreposição de 10% e grade de 1.000 m retornou **360 folhas de detalhe**, sem avisos. Não se afirma inspeção de um PDF de 360 páginas nesta etapa. Os resultados IPHAN antigos continuam históricos; não foram recalculados nem certificados para as novas geometrias.
+
+Commit contém apenas scripts e documentação; nenhum dado GIS, cadastro fundiário, arquivo original ou estado da prévia foi publicado. Sem merge e sem alteração da VPS.
