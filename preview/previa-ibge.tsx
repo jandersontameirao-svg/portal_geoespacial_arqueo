@@ -77,9 +77,12 @@ function OfficialLayer({ layer, projectBounds }: { layer: typeof layers[number] 
   </>;
 }
 
-type MapSource = { id: number; name: string; address: string; layer: string; type: string; official?: boolean; enabled: boolean; selectedLayers?: string[]; availableLayers?: string[]; group?: string };
+type MapSource = { id: number; name: string; address: string; layer: string; type: string; official?: boolean; enabled: boolean; selectedLayers?: string[]; availableLayers?: string[]; group?: string; status?:string };
 
 const childNames: Record<string, string> = {
+  "ce-fortaleza-estaduais":"Bens estaduais · Fortaleza (20 registros; referência 2016)",
+  "rn-natal-pontos":"Bens estaduais · Natal (18 pontos)",
+  "rn-natal-poligonos":"Polígonos e entornos · Natal (3; classificação a conferir)",
   canie_052026_p: "Cavidades naturais subterrâneas",
   mapbiomas2024: "Cobertura e uso da terra · Brasil (2024)",
   worldcover: "Classes de cobertura do solo · recorte da LT",
@@ -154,6 +157,36 @@ async function discoverLayers(source: MapSource): Promise<CatalogLayer[]> {
 }
 
 const copernicusAttribution = "Produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved";
+
+function CulturalMunicipalLayer({id}:{id:string}) {
+  const [data,setData]=useState<FeatureCollection>();
+  const [failed,setFailed]=useState(false);
+  useEffect(()=>{
+    const controller=new AbortController();
+    fetch('/preview-cultural/'+id+'.geojson',{signal:controller.signal})
+      .then(r=>{if(!r.ok) throw Error();return r.json();})
+      .then(d=>{if(d.type!=='FeatureCollection')throw Error();if(!controller.signal.aborted)setData(d);})
+      .catch(()=>{if(!controller.signal.aborted)setFailed(true);});
+    return ()=>controller.abort();
+  },[id]);
+  if(failed)return <p role="alert">Não foi possível carregar {childNames[id]}.</p>;
+  if(!data)return <p role="status">Carregando {childNames[id]}…</p>;
+  return <GeoJSON data={data} attribution={id.startsWith('ce-')?'SECULTFOR · cobertura Fortaleza':'SEMURB · cobertura Natal'}
+    style={{color:id.startsWith('ce-')?'#b45309':'#0891b2',weight:2,fillOpacity:.12,className:'preview-cultural-'+id}}
+    pointToLayer={(_,point)=>L.circleMarker(point,{radius:6,color:id.startsWith('ce-')?'#b45309':'#0891b2',fillOpacity:.8,className:'preview-cultural-'+id})}
+    onEachFeature={(feature,layer)=>{
+      const popup=document.createElement('article');popup.style.maxWidth='320px';
+      const p=feature.properties??{};
+      for(const [key,value] of Object.entries(p)) {
+        if(/^(stroke|fill|style|icon)/i.test(key)||value==null)continue;
+        const row=document.createElement('div');
+        row.textContent=key+': '+String(value).replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim();
+        popup.append(row);
+      }
+      layer.bindPopup(popup,{maxHeight:300,maxWidth:360});
+      layer.bindTooltip(String(p.NOME??p.Nome??p.Zoneamento??'Bem cultural'));
+    }}/>;
+}
 
 function CondephaatLayer() {
   const [data, setData] = useState<FeatureCollection>();
@@ -372,6 +405,7 @@ export default function PreviewIbgeLayers({ projectBounds, projectId }: { projec
               ? childrenFor(source).filter(child => !source.availableLayers?.includes(child.id)).map(child => child.id) : selected)} />
           <span>{source.group ? source.name : source.name.split(" · ")[0]}</span>
         </summary>
+        {source.status && <p className="px-2 text-xs text-slate-600">{source.status}</p>}
         {catalog === "loading" && <p role="status" className="ml-5 text-xs">Carregando subcamadas…</p>}
         {catalog === "error" && <button type="button" className="ml-5 text-xs underline" onClick={() => void loadCatalog(source, key)}>Catálogo indisponível · tentar novamente</button>}
         {children.map(child => <label key={child.id} className="ml-5 flex cursor-pointer items-center gap-2 px-2 py-1 text-xs">
@@ -421,6 +455,11 @@ export default function PreviewIbgeLayers({ projectBounds, projectId }: { projec
         <summary className="cursor-pointer px-2 py-1">Patrimônio cultural estadual</summary>
         <div className="ml-3">
           {mapped.filter(source => source.group === "patrimonio-estadual").map(renderSource)}
+          {active.filter(source=>source.id===-30||source.id===-31).flatMap(source=>selectedFor(source)).map(id=>
+            <CulturalMunicipalLayer key={id} id={id}/>)}
+          <p className="px-2 text-xs">CE e RN: cobertura somente de Fortaleza e Natal. Listas estaduais sem geometria:</p>
+          <a className="block px-2 text-xs underline" href="https://www.ce.gov.br/secult/politica/eixos/patrimonio/relacao-de-bens-tombados/" target="_blank" rel="noreferrer">CE · Referência estadual Secult (PDF)</a>
+          <a className="block px-2 text-xs underline" href="https://www.cultura.rn.gov.br/documentos/" target="_blank" rel="noreferrer">RN · Referência estadual FJA (PDF)</a>
           {active.some(source => source.id === -8 && selectedFor(source).includes("condephaat-capital")) && <CondephaatLayer />}
         </div>
       </details>
