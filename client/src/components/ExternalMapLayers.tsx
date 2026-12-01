@@ -6,6 +6,7 @@
 import { useEffect, useRef } from "react";
 import { useSyncExternalStore } from "react";
 import { GeoJSON, useMap } from "react-leaflet";
+import L from "leaflet";
 import type { GeoJsonObject } from "geojson";
 import {
   subscribeExternalLayers,
@@ -25,19 +26,41 @@ export default function ExternalMapLayers() {
   useEffect(() => {
     if (!newest || newest.id === lastFittedId.current) return;
     lastFittedId.current = newest.id;
-    const b = newest.bounds;
-    if (!b) return;
-    try {
-      map.fitBounds(
-        [
-          [b.south, b.west],
-          [b.north, b.east],
-        ],
-        { padding: [24, 24], maxZoom: 18 },
+
+    // 1) Tenta os limites vindos do servidor.
+    let bounds: L.LatLngBounds | null = null;
+    if (newest.bounds) {
+      bounds = L.latLngBounds(
+        [newest.bounds.south, newest.bounds.west],
+        [newest.bounds.north, newest.bounds.east],
       );
-    } catch {
-      /* bounds inválido — ignora */
     }
+    // 2) Se faltarem/forem inválidos, calcula a partir do próprio GeoJSON.
+    if (!bounds || !bounds.isValid()) {
+      try {
+        const computed = L.geoJSON(newest.geojson as GeoJsonObject).getBounds();
+        if (computed.isValid()) bounds = computed;
+      } catch {
+        /* geometria ilegível — ignora */
+      }
+    }
+    if (!bounds || !bounds.isValid()) return;
+
+    const fit = () => {
+      try {
+        map.fitBounds(bounds as L.LatLngBounds, { padding: [24, 24], maxZoom: 17 });
+      } catch {
+        /* ignora */
+      }
+    };
+    // Enquadra agora e de novo após o mapa assentar a visão inicial (vence a corrida).
+    fit();
+    const t1 = setTimeout(fit, 250);
+    const t2 = setTimeout(fit, 700);
+    return () => {
+      clearTimeout(t1);
+      clearTimeout(t2);
+    };
   }, [newest, map]);
 
   return (
