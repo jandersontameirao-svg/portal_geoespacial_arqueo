@@ -13,6 +13,7 @@ import {
   useMapEvents,
 } from "react-leaflet";
 import "leaflet-draw/dist/leaflet.draw.css";
+import { iphanDevelopmentPopup } from "@/lib/iphan-development-popup";
 import { WORLD_BOUNDS, WORLD_TILE_OPTIONS, worldMinZoom } from "@/lib/world-map-policy";
 import { Button } from "./ui/button";
 import {
@@ -170,8 +171,10 @@ function ProjectLayerDataOverlays({ projectId }: { projectId: number }) {
               weight: 2,
               fillOpacity: 0.2,
             }}
-            onEachFeature={(_feature, leafletLayer) => {
+            onEachFeature={(feature, leafletLayer) => {
               const label = document.createElement("span");
+              const development = iphanDevelopmentPopup(feature.properties);
+              if (development) { leafletLayer.bindPopup(development, { maxWidth: 380, maxHeight: 360 }); return; }
               label.textContent = layer.name;
               leafletLayer.bindPopup(label);
             }}

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FeatureGroup, GeoJSON, MapContainer, Marker, Pane as MapPane, Polygon, Polyline, Popup, TileLayer, useMap, WMSTileLayer } from "react-leaflet";
 import L from "leaflet";
+import { iphanDevelopmentPopup } from "@/lib/iphan-development-popup";
 import "leaflet/dist/leaflet.css";
 import "leaflet-draw/dist/leaflet.draw.css";
 import LeafletDrawControl from "@/components/LeafletDrawControl";
@@ -507,7 +508,7 @@ export default function ProjectGeoWorkspace({ projectId, canEdit, projectName, c
                 key={`file-vector-${layer.id}`}
                 data={layer.layerData}
                 style={{ color: layer.defaultStyle?.color || "#2563eb", weight: layer.defaultStyle?.weight || 2, fillOpacity: layer.defaultStyle?.fillOpacity ?? 0.2, pane: thematicPaneName(`vector-${layer.id}`) }}
-                onEachFeature={(feature, leafletLayer) => leafletLayer.bindPopup(`<strong>${escapePopupText(layer.name)}</strong><br/>${escapePopupText(feature.properties?.name || "Feição importada")}`)}
+                onEachFeature={(feature, leafletLayer) => leafletLayer.bindPopup(iphanDevelopmentPopup(feature.properties) ?? `<strong>${escapePopupText(layer.name)}</strong><br/>${escapePopupText(feature.properties?.name || "Feição importada")}`, { maxWidth: 380, maxHeight: 360 })}
               />
             ))}
             <FeatureGroup ref={setEditableLayers}>

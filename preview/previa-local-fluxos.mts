@@ -7,7 +7,7 @@ import { exportVector } from "./previa-exportar-vetor.mts";
 import { readIbgeLayer } from "./previa-ibge-dados.mts";
 import { defaultStudioPaper, linearAtlasScale, studioModels, studioTerrain, studioLayerRequirements, readPaper, readOrientation, restoreLegend, readLayout, readScale, readStudioView } from "./previa-layout.mts";
 
-const require = createRequire(new URL("../package.json", import.meta.url));
+const require = createRequire(new URL("./previa-geoportal/package.json", import.meta.url));
 const { jsPDF } = require("jspdf");
 const bufferGeometry = require("@turf/buffer").default;
 const municipalAnchors = JSON.parse(readFileSync(new URL("./previa-raster/angicos/rotulos-ibge.json", import.meta.url), "utf8"));
@@ -266,7 +266,7 @@ async function iphanRecords(filter: {bbox:string} | {id:number} | {code:string},
     else if ("id" in filter) params.set("CQL_FILTER","id_bem="+filter.id);
     else params.set("CQL_FILTER","codigo_iphan='"+filter.code+"' OR co_iphan='"+filter.code+"'");
     const loadPage = async () => {
-      const response = await fetch(iphanSiteEndpoint+"?"+params,{signal:AbortSignal.timeout(15000),redirect:"error"});
+      const response = await fetch(iphanSiteEndpoint+"?"+params,{signal:AbortSignal.timeout(45000),redirect:"error"});
       if (!response.ok) throw Error("O serviço de sítios do IPHAN não respondeu.");
       const body = await response.json();
       if (!Array.isArray(body.features)) throw Error("O IPHAN não retornou registros consultáveis.");
@@ -492,6 +492,45 @@ function annotateIphanVector(file:Row) {
 }
 
 type PreviewBounds = [number,number,number,number];
+// Codex: query both SICG representations, select by a geodesic corridor and
+// deduplicate by official site ID. Preserve original geometry and source fields.
+async function identifyIphanSitesNearAxis(projectId:number, distanceKm:number) {
+  if (!Number.isFinite(distanceKm) || distanceKm <= 0 || distanceKm > 100) throw Error("Distância inválida (0 a 100 km).");
+  const axis = state.files.find(file => file.projectId === projectId && file.name === "Eixo.geojson")
+    ?? state.files.find(file => file.projectId === projectId && file.id === 15);
+  if (!axis?.vector?.features.length || !axis.vector.features.every((f:Row)=>/^(Multi)?LineString$/.test(f.geometry?.type)))
+    throw Error("Eixo linear do projeto indisponível.");
+  const corridor = bufferGeometry(axis.vector,distanceKm,{units:"kilometers",steps:64});
+  const bounds = require("@turf/bbox").default(corridor);
+  const intersects = require("@turf/boolean-intersects").default;
+  const records = await iphanRecords({bbox:bounds.join(",")},true);
+  const selected = new Map<number,Row>();
+  for (const record of records) {
+    if (!record.geometry || !corridor.features.some((f:Row)=>intersects(f.geometry,record.geometry))) continue;
+    const previous = selected.get(record.id);
+    if (!previous || /Polygon$/.test(record.geometry.type)) selected.set(record.id,record);
+  }
+  const consultedAt = new Date().toISOString();
+  const features = [...selected.values()].map(record=>({type:"Feature",geometry:record.geometry,properties:{
+    ...iphanPopupFields(record),name:record.nome,codigo_iphan:record.codigo,id_sicg:record.id,
+    classificacao:record.classificacao,sintese:record.sintese,fonte:record.camada,
+    distancia_limite_km:distanceKm,eixo_origem_id:axis.id,consultado_em:consultedAt,
+  }}));
+  const previous = state.files.find(f=>f.projectId===projectId && f.analysisKind==="iphan-axis-distance" && f.distanceKm===distanceKm);
+  const id = previous?.id ?? state.nextId;
+  const vector = {type:"FeatureCollection",features};
+  const contents = Buffer.from(JSON.stringify(vector));
+  const file = {...previous,id,projectId,name:`Sítios IPHAN · até ${distanceKm} km do eixo.geojson`,vector,
+    fileType:"geojson",fileSize:contents.length,isGeospatial:true,isVisible:true,
+    currentVersion:(previous?.currentVersion??0)+1,uploadedAt:consultedAt,
+    s3Url:"/previa/download/arquivo/"+id,contents:contents.toString("base64"),
+    analysisKind:"iphan-axis-distance",distanceKm,axisSourceId:axis.id,endpoint:iphanSiteEndpoint,
+    consultadoEm:consultedAt,defaultStyle:{color:"#d97706",weight:2,fillOpacity:.45}};
+  save({...state,files:[...state.files.filter(f=>f.id!==id),file],nextId:previous?state.nextId:id+1});
+  return {projectId,layerId:id,count:features.length,candidates:records.length,
+    message:`${features.length} sítios IPHAN a até ${distanceKm} km do eixo atual. Camada salva no projeto.`};
+}
+
 async function identifyIphanDevelopments(projectId:number, aii:Row) {
   const bbox = require("@turf/bbox").default;
   const intersects = require("@turf/boolean-intersects").default;
@@ -909,6 +948,12 @@ export async function workflow(method: string, input: Row = {}, write = false, v
     case "atena.previewRun": {
       const text = String(input.text ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
       const request = String(input.text ?? "").trim();
+      const siteDistance = text.match(/\b(?:ate\s+)?(\d+(?:[.,]\d+)?)\s*km\b/);
+      if (/\bsitios?\b/.test(text) && /\beixo\b/.test(text) && siteDistance) {
+        const distance = Number(siteDistance[1].replace(",","."));
+        if (method === "atena.previewPlan") return {summary:`Consultar sítios IPHAN até ${distance} km de todo o eixo atual e salvar uma camada no projeto.`};
+        return identifyIphanSitesNearAxis(input.projectId,distance);
+      }
       const plantCommand=request.match(/^(?:criar|crie) planta fict[ií]cia "([^"]{1,75})"$/i);
       if (plantCommand) {
         if (!state.projects.some(project=>project.id===input.projectId)) throw Error("Abra um projeto para criar a planta.");

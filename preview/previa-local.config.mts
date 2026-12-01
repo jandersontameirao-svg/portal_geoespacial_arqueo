@@ -1,4 +1,4 @@
-import config from "../vite.local-visual.config";
+import config from "./previa-geoportal/vite.local-visual.config";
 import { download, downloadVector, projectSearchEntries, workflow } from "./previa-local-fluxos.mts";
 import { rasterArtifact } from "./previa-local-raster.mts";
 import { readFileSync } from "node:fs";
@@ -151,7 +151,12 @@ const demoApi = {
   const interpret = trpc.atena.interpret.useMutation();`)
         .replace('const invalidateContext = () => { revision.current++;', 'const invalidateContext = () => { setPreviewPlan(null); setPreviewDownload(null); revision.current++;')
         .replace('setDraft(""); setPending(null); const token', 'setDraft(""); setPending(null); setPreviewPlan(null); const token')
-        .replace('      const command = classifyAtenaChatCommand(text);', `      const iphanQuestion = /^(?:guardar|consultar|conferir tipologia d[eo]|qual a tipologia d[eo])\\s+s[ií]tio\\b/i.test(text.trim());
+        .replace('      const command = classifyAtenaChatCommand(text);', `      if (projectId && /sitios?/i.test(text.normalize("NFD").replace(/[\\u0300-\\u036f]/g,"")) && /eixo/i.test(text) && /\\d+\\s*km/i.test(text)) {
+        const result = await localAtena("previewPlan",projectId,text);
+        if (mounted.current && token === revision.current) setPreviewPlan({projectId,text,summary:result.summary});
+        return;
+      }
+      const iphanQuestion = /^(?:guardar|consultar|conferir tipologia d[eo]|qual a tipologia d[eo])\\s+s[ií]tio\\b/i.test(text.trim());
       if (projectId && /^(?:qual|que) (?:camada|produto|mapa) .*(?:abert[oa]|selecionad[oa])/i.test(text.trim())) {
         const result = await localAtena("previewRun",projectId,text);
         if (mounted.current && token === revision.current) append(result.knowledgeMessage);
@@ -652,7 +657,7 @@ function PreviewDevelopmentsMap({projectId,layerId,basemapUrl}:{projectId:number
       basemapUrl={activeBasemap.url ?? "https://tile.openstreetmap.org/{z}/{x}/{y}.png"}/>;
   }
 ` + match)
-      .replace('onEachFeature={(_feature, leafletLayer) => {', `onEachFeature={(feature, leafletLayer) => {
+      .replace('onEachFeature={(feature, leafletLayer) => {', `onEachFeature={(feature, leafletLayer) => {
               const site = archaeologicalFeaturePopup(feature.properties,layer.name);
               if (site) { leafletLayer.bindPopup(site,{maxHeight:320}); return; }`)
       .replace('<BaseLayerMapOverlays />', '{projectId && <PreviewProjectExtent key={projectId} projectId={projectId} />}\n          <BaseLayerMapOverlays /><PreviewIbgeLayers projectId={projectId} /><PreviewScreenScale />')
