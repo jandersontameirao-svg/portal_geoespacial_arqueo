@@ -282,6 +282,12 @@ export default function GlobeViewer({
     const focus = (): boolean => {
       const map = mapRef.current;
       if (!map) return false; // mapa ainda não montou; retenta
+      const size = map.getSize();
+      if (size.x === 0 || size.y === 0) {
+        // Container ainda sem tamanho real: fitBounds daria resultado errado.
+        map.invalidateSize({ pan: false });
+        return false; // retenta
+      }
       let bounds: L.LatLngBounds | null = null;
       const b = newestExternal.bounds;
       if (b) bounds = L.latLngBounds([b.south, b.west], [b.north, b.east]);
@@ -293,24 +299,25 @@ export default function GlobeViewer({
           /* geometria ilegível */
         }
       }
-      if (!bounds || !bounds.isValid()) return true; // nada a enquadrar; para de tentar
+      // Marca como resolvido só quando de fato conseguimos agir.
+      lastFocusedExternalId.current = newestExternal.id;
+      if (!bounds || !bounds.isValid()) return true; // nada a enquadrar
       const center = bounds.getCenter();
       const zoom = Math.min(17, map.getBoundsZoom(bounds));
       setViewMode("2d");
       setCurrentPosition(prev => ({ ...prev, latitude: center.lat, longitude: center.lng }));
       setMapZoom(zoom);
       try {
-        map.fitBounds(bounds, { padding: [24, 24], maxZoom: 17 });
+        map.fitBounds(bounds, { padding: [24, 24], maxZoom: 17, animate: false });
       } catch {
         /* ignora */
       }
       return true;
     };
-    lastFocusedExternalId.current = newestExternal.id;
     if (focus()) return;
     let tries = 0;
     const timer = setInterval(() => {
-      if (focus() || ++tries > 12) clearInterval(timer);
+      if (focus() || ++tries > 30) clearInterval(timer);
     }, 150);
     return () => clearInterval(timer);
   }, [newestExternal]);
