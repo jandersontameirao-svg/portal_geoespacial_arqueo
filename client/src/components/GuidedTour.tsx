@@ -48,22 +48,25 @@ const tourSteps: Step[] = [
     placement: "bottom",
   },
   {
-    target: '[data-tour="tools-menu"]',
+    // Cartão central (não ancorado a um menu) para aparecer sempre, mesmo na home
+    // onde a barra de navegação fica recolhida.
+    target: "body",
     content: (
-      <div>
-        <h4 className="font-semibold mb-1">📍 Acervo SharePoint (Coletor IPHAN)</h4>
+      <div className="text-center">
+        <h3 className="text-lg font-bold mb-2">📍 Acervo SharePoint (Coletor IPHAN)</h3>
         <p className="text-sm text-muted-foreground">
-          É aqui! Clique em <strong>Ferramentas</strong> e escolha{" "}
-          <strong>"Acervo SharePoint (Coletor)"</strong> para navegar o acervo coletado e abrir
-          os arquivos <strong>georreferenciados</strong> direto no mapa.
+          Para ver os arquivos coletados, abra o menu <strong>Ferramentas</strong> (no topo da
+          página) e escolha <strong>"Acervo SharePoint (Coletor)"</strong>. Lá você navega o acervo
+          e abre os arquivos <strong>georreferenciados</strong> direto no mapa.
         </p>
         <p className="text-sm text-muted-foreground mt-2">
-          Dica: dentro de uma coleção, o botão <strong>"Só geo"</strong> lista de uma vez só os
-          arquivos georreferenciados, sem precisar entrar pasta por pasta.
+          Dica: dentro de uma coleção, use o botão <strong>"Só geo"</strong> para listar de uma vez
+          só os georreferenciados, sem entrar pasta por pasta.
         </p>
       </div>
     ),
-    placement: "bottom",
+    placement: "center",
+    disableBeacon: true,
   },
   {
     target: '[data-tour="search"]',
