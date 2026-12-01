@@ -168,3 +168,48 @@ Validações concluídas: cinco diretrizes, 74 vértices dentro de ADA e AID, po
 O planejamento do atlas atualizado em A3 paisagem, 1:4.500, sobreposição de 10% e grade de 1.000 m retornou **360 folhas de detalhe**, sem avisos. Não se afirma inspeção de um PDF de 360 páginas nesta etapa. Os resultados IPHAN antigos continuam históricos; não foram recalculados nem certificados para as novas geometrias.
 
 Commit contém apenas scripts e documentação; nenhum dado GIS, cadastro fundiário, arquivo original ou estado da prévia foi publicado. Sem merge e sem alteração da VPS.
+
+## Expansão da SE Jaguaruana II — conferência de 01/12/2026
+
+**Conclusão:** os estudos oficiais disponibilizados no diretório do Lote 12 confirmam a vinculação técnica da expansão às duas LTs do lote. A expansão foi incorporada à prévia. Isso supera a pendência de confirmação técnica registrada nas seções anteriores; não certifica atribuição contratual definitiva ou licença ambiental.
+
+### Evidência e limite da confirmação
+
+No ZIP de estudos oficial já referenciado, arquivo `R4/SE JaguaruanaII/55-JCD-0001 - Relatório R4 - 0B.doc`, a introdução vincula a ampliação à instalação de duas entradas de linha de 500 kV para **Pecém IV e Angicos**. A seção **2.1, Características gerais**, descreve expressamente essas duas entradas na presente ampliação, além de conexões/reatores. A seção **2.2** prevê terraplenagem, drenagem, instalações civis e integração ao pátio existente. A seção 2.2.2 informa que a intervenção ficará no terreno da DUNAS, sem aquisição adicional. Não comprar terreno novo não significa ausência de intervenção no solo.
+
+As duas LTs correspondem à composição publicada do Lote 12 e o R4 está no respectivo pacote oficial. **Essa associação documental sustenta a inclusão técnica para análise na prévia.** O R4, entretanto, mantém cabeçalho provisório `ANEEL LEILÃO XX/XXXX – LOTE XX`; o cadastro público consultado novamente em 01/12/2026 segue com `DataEdital: null` e `ListaEditalDocumento: []`. Não se concluiu que o edital final ou contrato já atribuiu definitivamente cada equipamento à futura concessionária. O nome do arquivo usa `JCD`, enquanto o código interno do documento aparece como `55-JGD-0001`; ambos foram preservados na identificação da fonte.
+
+Os R3 Angicos–Jaguaruana, seção 3.5.3, pp.92–93, e Jaguaruana–Pecém, seção 3.5.3, pp.96–97, identificam a expansão e registram a interferência com a poligonal de Pacatanha. Este achado não foi transformado em nova autorização do IPHAN nem em contagem atualizada de sítios.
+
+### Geometria escolhida e divergências
+
+O banco oficial `12-R3_Geo.zip` apresenta `Expansao_SE_JaguaruanaII` nas pastas das duas LTs. As duas versões foram preservadas, com seus componentes `.shp/.shx/.dbf/.prj` e hashes. Suas áreas geográficas calculadas são aproximadamente **35.364,454 m²** e **35.486,794 m²**; a diferença simétrica em coordenadas UTM de origem é de aproximadamente **121,773 m²**.
+
+**Decisão de análise na prévia:** usar a **união conservadora das duas versões** para não excluir área contemplada por uma delas. A camada identifica explicitamente esse método; não é apresentada como uma terceira poligonal oficial ou como levantamento novo. A união tem aproximadamente **3,549 ha**. As versões originais ficam em camada própria, desligada por padrão.
+
+O R4 apresenta estimativa de aproximadamente **30.000 m²**. A diferença em relação às áreas cartográficas, de cerca de 35.500 m², permanece registrada para refinamento de engenharia; não houve redução artificial da geometria para coincidir com a estimativa textual. A área efetiva de execução deverá ser conferida com o arranjo executivo e com a intervenção arqueológica cabível.
+
+### Alterações aplicadas
+
+- Nova camada ligada: `Expansão SE Jaguaruana II · ANEEL.geojson`, identificada como união de versões.
+- Nova camada de referência desligada: `Expansão Jaguaruana II · versões originais ANEEL.geojson`, com duas feições e procedência separada.
+- ADA: mantém 30 m para cada lado das cinco diretrizes e o polígono da SE Angicos; acrescenta a área da expansão, sem buffer adicional. Passa de **23,283191 km²** para **23,315806 km²**. O incremento não é a área bruta da expansão, pois parte já estava dentro da ADA anterior.
+- AID: recalculada como união dos buffers de 250 m dos eixos e dos polígonos das duas subestações. Passa de **190,617100 km²** para **190,695018 km²**.
+- AII: recalculada por interseção dos eixos/áreas de intervenção com os municípios IBGE. Permanece com **17 municípios**; Jaguaruana/CE, código **2307007**, já pertencia ao conjunto. Fonte do código: [IBGE Cidades e Estados](https://www.ibge.gov.br/cidades-e-estados/ce/jaguaruana.html). A malha da prévia continua simplificada, com a ressalva de precisão registrada anteriormente.
+
+### Reprodução e validação
+
+`incluir-expansao-jaguaruana.mts` verifica os documentos/fontes esperados, preserva os dois polígonos, recusa diferença entre versões superior a 1.000 m² sem nova conferência, calcula a união e as áreas, e registra relatório com hashes. Esse limite é uma trava de revisão, não tolerância cartográfica oficial. Por padrão, gera apenas a conferência; `--apply` exige servidor parado, cria backup do estado inteiro e grava a atualização atomicamente. A mesma assinatura não pode ser aplicada duas vezes.
+
+```powershell
+# No diretório raiz da prévia, com as fontes oficiais já extraídas:
+node previa-geoportal/node_modules/tsx/dist/cli.mjs incluir-expansao-jaguaruana.mts
+# Parar apenas o servidor local antes de aplicar:
+node previa-geoportal/node_modules/tsx/dist/cli.mjs incluir-expansao-jaguaruana.mts --apply
+# Reiniciar a prévia e validar o estado persistido:
+node validar-expansao-jaguaruana.cjs
+```
+
+Validação: as duas versões estão contidas na união; a expansão está integralmente na ADA; a ADA está integralmente na AID; os cinco eixos foram preservados; os 17 municípios e o identificador IBGE de Jaguaruana conferem; a assinatura da migração foi persistida. O projeto foi reaberto pela interface, as duas novas camadas apareceram e a visibilidade pessoal da expansão foi ligada. Não foram recalculados nesta etapa os cruzamentos IPHAN históricos nem os produtos PDF.
+
+Originais, extração textual do DOC, inventário atualizado, relatório numérico e backup ficam em `outputs/lote12-atualizacao`, sem versionamento público. O DOC foi aberto somente para leitura, com macros desativadas, e não foi salvo pelo Word. Não foi alterada a produção, não houve merge e não foram instaladas dependências.
