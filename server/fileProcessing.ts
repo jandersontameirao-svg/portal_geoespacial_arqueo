@@ -1,4 +1,5 @@
 import shapefile from "shapefile";
+import proj4 from "proj4";
 import { fileTypeFromBuffer } from "file-type";
 import mime from "mime-types";
 import bbox from "@turf/bbox";
@@ -111,6 +112,38 @@ export function extractBoundsFromKML(kmlText: string): BoundingBox | null {
   }
 }
 
+/** Aplica uma transformação a todas as coordenadas (profundidade arbitrária). */
+function transformCoordinates(
+  coords: any,
+  fn: (xy: [number, number]) => [number, number],
+): any {
+  if (typeof coords[0] === "number") {
+    const [lng, lat] = fn([coords[0], coords[1]]);
+    return coords.length > 2 ? [lng, lat, coords[2]] : [lng, lat];
+  }
+  return (coords as any[]).map((c) => transformCoordinates(c, fn));
+}
+
+/**
+ * Reprojeta um GeoJSON de um CRS projetado (ex.: UTM, do .prj) para WGS84
+ * (EPSG:4326), in place. Necessário porque a `shapefile` devolve as coordenadas
+ * no CRS nativo; sem isso, dados em UTM caem "fora" do mapa (metros != graus).
+ */
+function reprojectGeoJSONToWgs84(geojson: any, prjWkt: string): void {
+  const converter = proj4(prjWkt, "WGS84");
+  const fn = (xy: [number, number]): [number, number] => {
+    const out = converter.forward(xy);
+    return [out[0], out[1]];
+  };
+  const features =
+    geojson?.type === "FeatureCollection" ? geojson.features : [geojson];
+  for (const feature of features ?? []) {
+    const geometry = feature?.geometry ?? feature;
+    if (!geometry?.coordinates) continue;
+    geometry.coordinates = transformCoordinates(geometry.coordinates, fn);
+  }
+}
+
 /**
  * Processar arquivo SHP (Shapefile)
  * SHP deve vir em ZIP com: .shp, .shx, .dbf, .prj
@@ -136,23 +169,31 @@ export async function processSHP(zipBuffer: Buffer): Promise<FileProcessingResul
 
     const shpBuffer = await zip.files[shpFile].async('nodebuffer');
     const dbfBuffer = await zip.files[dbfFile].async('nodebuffer');
-    
-    // Ler CRS do arquivo .prj se existir
-    let crs = "EPSG:4674"; // SIRGAS 2000 padrão
+
+    // Converter SHP para GeoJSON usando shapefile library
+    const geojson = await shapefile.read(shpBuffer, dbfBuffer);
+
+    // CRS a partir do .prj. Se for PROJETADO (ex.: UTM), reprojeta para WGS84 —
+    // a lib `shapefile` devolve as coordenadas no CRS nativo, e o mapa (lat/long)
+    // não aceita metros; sem isso a geometria cai fora do mapa.
+    let crs = "EPSG:4674"; // SIRGAS 2000 padrão (geográfico, em graus)
     if (prjFile) {
       const prjContent = await zip.files[prjFile].async('string');
-      // Tentar identificar CRS (simplificado)
-      if (prjContent.includes('SIRGAS_2000') || prjContent.includes('SIRGAS 2000')) {
+      if (/PROJCS/i.test(prjContent)) {
+        try {
+          reprojectGeoJSONToWgs84(geojson, prjContent);
+          crs = "EPSG:4326"; // dados agora em WGS84
+        } catch (reprojError) {
+          console.error("Falha ao reprojetar shapefile (.prj):", reprojError);
+        }
+      } else if (prjContent.includes('SIRGAS_2000') || prjContent.includes('SIRGAS 2000')) {
         crs = "EPSG:4674";
       } else if (prjContent.includes('WGS_1984') || prjContent.includes('WGS 84')) {
         crs = "EPSG:4326";
       }
     }
 
-    // Converter SHP para GeoJSON usando shapefile library
-    const geojson = await shapefile.read(shpBuffer, dbfBuffer);
-    
-    // Extrair bounds
+    // Extrair bounds (após eventual reprojeção)
     const bounds = extractBoundsFromGeoJSON(geojson);
 
     return {
