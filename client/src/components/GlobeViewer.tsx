@@ -247,9 +247,13 @@ export default function GlobeViewer({
     SELECTABLE_BASEMAPS.find(
       basemap => basemap.id === basemapId && basemap.url
     ) ?? DEFAULT_BASEMAP;
-  const [mapZoom, setMapZoom] = useState(
-    Math.round(10 - initialPosition.altitude * 2)
-  );
+  const [mapZoom, setMapZoom] = useState(() => {
+    // Se há uma camada do Acervo pendente, já abre com zoom de aproximação
+    // (evita um setView global inicial que depois reverteria o enquadramento).
+    const arr = getExternalLayers();
+    const ext = arr[arr.length - 1];
+    return ext?.bounds ? 12 : Math.round(10 - initialPosition.altitude * 2);
+  });
   const [viewMode, setViewMode] = useState<"2d" | "3d">("2d");
   const [saveDialogOpen, setSaveDialogOpen] = useState(false);
   const [currentShape, setCurrentShape] = useState<any>(null);
@@ -258,7 +262,19 @@ export default function GlobeViewer({
   const [shapeColor, setShapeColor] = useState("#3b82f6");
   const [isLoading, setIsLoading] = useState(true);
   const [globeReadyRevision, setGlobeReadyRevision] = useState(0);
-  const [currentPosition, setCurrentPosition] = useState(initialPosition);
+  const [currentPosition, setCurrentPosition] = useState(() => {
+    // Centra já na camada do Acervo pendente, se houver (ver nota em mapZoom).
+    const arr = getExternalLayers();
+    const ext = arr[arr.length - 1];
+    if (ext?.bounds) {
+      return {
+        latitude: (ext.bounds.north + ext.bounds.south) / 2,
+        longitude: (ext.bounds.east + ext.bounds.west) / 2,
+        altitude: 0.5,
+      };
+    }
+    return initialPosition;
+  });
   const [isPanMode, setIsPanMode] = useState(true);
   const [mouseCoords, setMouseCoords] = useState<{
     lat: number;
@@ -281,39 +297,34 @@ export default function GlobeViewer({
     if (!newestExternal || newestExternal.id === lastFocusedExternalId.current) return;
     const focus = (): boolean => {
       const map = mapRef.current;
-      if (!map) { console.warn("[ACERVO-FOCUS] map ainda null; retenta"); return false; }
+      if (!map) return false; // mapa ainda não montou; retenta
       const size = map.getSize();
       if (size.x === 0 || size.y === 0) {
-        console.warn("[ACERVO-FOCUS] size 0; invalidateSize + retenta", size);
         map.invalidateSize({ pan: false });
-        return false;
+        return false; // container ainda sem tamanho; retenta
       }
       let bounds: L.LatLngBounds | null = null;
       const b = newestExternal.bounds;
       if (b) bounds = L.latLngBounds([b.south, b.west], [b.north, b.east]);
-      console.warn("[ACERVO-FOCUS] server bounds", JSON.stringify(b), "valid?", bounds?.isValid());
       if (!bounds || !bounds.isValid()) {
         try {
           const computed = L.geoJSON(newestExternal.geojson as any).getBounds();
-          console.warn("[ACERVO-FOCUS] geojson bounds valid?", computed.isValid(), computed.toBBoxString?.());
           if (computed.isValid()) bounds = computed;
-        } catch (e) {
-          console.warn("[ACERVO-FOCUS] erro ao calcular bounds do geojson", e);
+        } catch {
+          /* geometria ilegível */
         }
       }
       lastFocusedExternalId.current = newestExternal.id;
-      if (!bounds || !bounds.isValid()) { console.warn("[ACERVO-FOCUS] sem bounds válidos; aborta"); return true; }
+      if (!bounds || !bounds.isValid()) return true;
       const center = bounds.getCenter();
       const zoom = Math.min(17, map.getBoundsZoom(bounds));
-      console.warn("[ACERVO-FOCUS] FIT center", center.lat, center.lng, "zoom", zoom);
       setViewMode("2d");
       setCurrentPosition(prev => ({ ...prev, latitude: center.lat, longitude: center.lng }));
       setMapZoom(zoom);
       try {
         map.fitBounds(bounds, { padding: [24, 24], maxZoom: 17, animate: false });
-        console.warn("[ACERVO-FOCUS] fitBounds OK; zoom agora", map.getZoom());
-      } catch (e) {
-        console.warn("[ACERVO-FOCUS] fitBounds erro", e);
+      } catch {
+        /* ignora */
       }
       return true;
     };
