@@ -13,6 +13,7 @@ import { MapContainer, TileLayer, GeoJSON, useMap } from "react-leaflet";
 import type { LatLngBoundsExpression } from "leaflet";
 import type { GeoJsonObject } from "geojson";
 import { trpc } from "@/lib/trpc";
+import { DEFAULT_BASEMAP } from "@/lib/basemaps";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -358,8 +359,11 @@ export default function SharePointImport() {
               style={{ height: "100%", width: "100%" }}
             >
               <TileLayer
-                attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-                url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+                attribution={DEFAULT_BASEMAP.attribution}
+                url={DEFAULT_BASEMAP.url!}
+                crossOrigin={DEFAULT_BASEMAP.crossOrigin}
+                minNativeZoom={DEFAULT_BASEMAP.minZoom}
+                maxNativeZoom={DEFAULT_BASEMAP.maxZoom}
               />
               {opened?.geojson ? (
                 <>
