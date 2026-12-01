@@ -136,8 +136,10 @@ function MapViewSync({
       Math.abs(map.getCenter().lat - center[0]) > 0.000001 ||
       Math.abs(map.getCenter().lng - center[1]) > 0.000001 ||
       map.getZoom() !== zoom
-    )
+    ) {
+      console.warn("[MVS] setView ->", center, "zoom", zoom, "(era", map.getCenter(), map.getZoom(), ")");
       map.setView(center, zoom);
+    }
   }, [map, center[0], center[1], zoom]);
   return null;
 }
@@ -267,12 +269,14 @@ export default function GlobeViewer({
     const arr = getExternalLayers();
     const ext = arr[arr.length - 1];
     if (ext?.bounds) {
+      console.warn("[INIT] currentPosition da camada externa", ext.bounds);
       return {
         latitude: (ext.bounds.north + ext.bounds.south) / 2,
         longitude: (ext.bounds.east + ext.bounds.west) / 2,
         altitude: 0.5,
       };
     }
+    console.warn("[INIT] currentPosition = initialPosition (sem camada externa)");
     return initialPosition;
   });
   const [isPanMode, setIsPanMode] = useState(true);
