@@ -13,6 +13,7 @@ import {
   useMapEvents,
 } from "react-leaflet";
 import "leaflet-draw/dist/leaflet.draw.css";
+import { WORLD_BOUNDS, WORLD_TILE_OPTIONS, worldMinZoom } from "@/lib/world-map-policy";
 import { Button } from "./ui/button";
 import {
   Globe as GlobeIcon,
@@ -103,12 +104,17 @@ function MapViewSync({
   });
   useEffect(() => {
     mapRef.current = map;
+    const resizeWorld = () => {
+      map.invalidateSize({ pan: false });
+      map.setMinZoom(worldMinZoom(map.getSize().x));
+      map.panInsideBounds(WORLD_BOUNDS, { animate: false });
+    };
     const observer =
       typeof ResizeObserver === "undefined"
         ? null
-        : new ResizeObserver(() => map.invalidateSize({ pan: false }));
+        : new ResizeObserver(resizeWorld);
     observer?.observe(map.getContainer());
-    map.invalidateSize({ pan: false });
+    resizeWorld();
     return () => {
       observer?.disconnect();
       mapRef.current = null;
@@ -602,6 +608,8 @@ export default function GlobeViewer({
         <MapContainer
           center={[currentPosition.latitude, currentPosition.longitude]}
           zoom={mapZoom}
+          maxBounds={WORLD_BOUNDS}
+          maxBoundsViscosity={1}
           style={{ width: "100%", height: "100%" }}
           zoomControl={false}
           className="z-0 [&_.leaflet-top.leaflet-left]:top-16"
@@ -625,6 +633,7 @@ export default function GlobeViewer({
             }}
           />
           <TileLayer
+            {...WORLD_TILE_OPTIONS}
             key={activeBasemap.id}
             attribution={activeBasemap.attribution}
             url={activeBasemap.url!}
