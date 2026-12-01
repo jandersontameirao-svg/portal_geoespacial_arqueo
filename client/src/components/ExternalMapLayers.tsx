@@ -21,7 +21,7 @@ export default function ExternalMapLayers() {
 
   return (
     <>
-      {layers.map((layer) => (
+      {layers.filter((layer) => layer.visible !== false).map((layer) => (
         <GeoJSON
           key={layer.id}
           data={layer.geojson as GeoJsonObject}

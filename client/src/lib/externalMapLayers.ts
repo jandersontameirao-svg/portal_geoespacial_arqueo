@@ -25,6 +25,8 @@ export interface ExternalMapLayer {
   crs?: string | null;
   /** Origem, para rótulo (ex.: "Acervo SharePoint"). */
   source?: string;
+  /** Visível no mapa. Default true; o chip liga/desliga sem remover a camada. */
+  visible?: boolean;
 }
 
 const MAX_LAYERS = 12;
@@ -49,13 +51,22 @@ export function getExternalLayers(): ExternalMapLayer[] {
 }
 
 export function addExternalLayer(layer: ExternalMapLayer): void {
-  // Substitui se já houver mesmo id; limita o acúmulo.
-  layers = [...layers.filter((l) => l.id !== layer.id), layer].slice(-MAX_LAYERS);
+  // Substitui se já houver mesmo id; limita o acúmulo. Visível por padrão.
+  const normalized = { ...layer, visible: layer.visible ?? true };
+  layers = [...layers.filter((l) => l.id !== layer.id), normalized].slice(-MAX_LAYERS);
   emit();
 }
 
 export function removeExternalLayer(id: string): void {
   layers = layers.filter((l) => l.id !== id);
+  emit();
+}
+
+/** Liga/desliga a visibilidade de uma camada (sem removê-la do mapa). */
+export function toggleLayerVisibility(id: string): void {
+  layers = layers.map((l) =>
+    l.id === id ? { ...l, visible: l.visible === false ? true : false } : l,
+  );
   emit();
 }
 
