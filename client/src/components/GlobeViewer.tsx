@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useAuth } from "@/_core/hooks/useAuth";
 import Globe from "react-globe.gl";
 import {
@@ -60,6 +60,10 @@ import GlobalMapPanels from "./GlobalMapPanels";
 import { BaseLayerMapOverlays } from "./BaseLayersPanel";
 import ExternalMapLayers from "./ExternalMapLayers";
 import ExternalLayersChip from "./ExternalLayersChip";
+import {
+  subscribeExternalLayers,
+  getExternalLayers,
+} from "@/lib/externalMapLayers";
 import ConnectionWmsLayers from "./ConnectionWmsLayers";
 import IbgeLocalLayers from "./IbgeLocalLayers";
 import IphanSitesLayer from "./IphanSitesLayer";
@@ -262,6 +266,54 @@ export default function GlobeViewer({
   } | null>(null);
   const [drawFeatureGroup, setDrawFeatureGroup] =
     useState<L.FeatureGroup | null>(null);
+
+  // Camadas externas (ex.: Acervo SharePoint): quando uma nova chega, foca o mapa
+  // nela usando o PRÓPRIO estado do GlobeViewer (que o MapViewSync respeita), para
+  // o enquadramento não ser sobrescrito pela visão inicial. Retenta até o mapa pronto.
+  const externalLayers = useSyncExternalStore(
+    subscribeExternalLayers,
+    getExternalLayers,
+    getExternalLayers,
+  );
+  const newestExternal = externalLayers[externalLayers.length - 1];
+  const lastFocusedExternalId = useRef<string | null>(null);
+  useEffect(() => {
+    if (!newestExternal || newestExternal.id === lastFocusedExternalId.current) return;
+    const focus = (): boolean => {
+      const map = mapRef.current;
+      if (!map) return false; // mapa ainda não montou; retenta
+      let bounds: L.LatLngBounds | null = null;
+      const b = newestExternal.bounds;
+      if (b) bounds = L.latLngBounds([b.south, b.west], [b.north, b.east]);
+      if (!bounds || !bounds.isValid()) {
+        try {
+          const computed = L.geoJSON(newestExternal.geojson as any).getBounds();
+          if (computed.isValid()) bounds = computed;
+        } catch {
+          /* geometria ilegível */
+        }
+      }
+      if (!bounds || !bounds.isValid()) return true; // nada a enquadrar; para de tentar
+      const center = bounds.getCenter();
+      const zoom = Math.min(17, map.getBoundsZoom(bounds));
+      setViewMode("2d");
+      setCurrentPosition(prev => ({ ...prev, latitude: center.lat, longitude: center.lng }));
+      setMapZoom(zoom);
+      try {
+        map.fitBounds(bounds, { padding: [24, 24], maxZoom: 17 });
+      } catch {
+        /* ignora */
+      }
+      return true;
+    };
+    lastFocusedExternalId.current = newestExternal.id;
+    if (focus()) return;
+    let tries = 0;
+    const timer = setInterval(() => {
+      if (focus() || ++tries > 12) clearInterval(timer);
+    }, 150);
+    return () => clearInterval(timer);
+  }, [newestExternal]);
   const [importDialogOpen, setImportDialogOpen] = useState(false);
   const [printDialogOpen, setPrintDialogOpen] = useState(false);
 
