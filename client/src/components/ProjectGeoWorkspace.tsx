@@ -138,6 +138,19 @@ function escapePopupText(value: unknown) {
 function InvalidateMapOnResize() {
   const map = useMap();
   useEffect(() => {
+    // Codex: thematic panes reach z=700; keep readable popups above every vector.
+    const popup = map.getPane("popupPane");
+    const tooltip = map.getPane("tooltipPane");
+    const oldPopup = popup?.style.zIndex;
+    const oldTooltip = tooltip?.style.zIndex;
+    if (popup) popup.style.zIndex = "800";
+    if (tooltip) tooltip.style.zIndex = "750";
+    return () => {
+      if (popup) popup.style.zIndex = oldPopup ?? "";
+      if (tooltip) tooltip.style.zIndex = oldTooltip ?? "";
+    };
+  }, [map]);
+  useEffect(() => {
     const container = map.getContainer();
     const invalidate = () => map.invalidateSize({ pan: false, debounceMoveend: true });
     const timeout = window.setTimeout(invalidate, 0);

@@ -478,7 +478,7 @@ function ArchaeologicalWmsIdentify({source}:{source:MapSource}) {
 
 type IphanSite = {
   id:number; nome:string; codigo:string; classificacao:string; sintese:string;
-  tipoBem?:string; tipologia?:string; descricaoTipologicaSicg?:string; cadastro?:string; ficha?:string; areas?:string; fonte?:string;
+  tipoBem?:string; tipologia?:string; descricaoTipologicaSicg?:string; cadastro?:string; ficha?:string; areas?:string; fonte?:string; consultadoEm?:string;
 };
 
 function siteType(site:IphanSite) {
@@ -493,24 +493,27 @@ export function iphanResultPopup(site:IphanSite) {
   title.textContent=site.nome || "Sítio arqueológico sem nome informado";
   popup.append(title);
   const details=document.createElement("details");
+  details.open=true;
   const toggle=document.createElement("summary");
-  toggle.textContent="Ver dados do sítio";
+  toggle.textContent="Dados do sítio";
   details.append(toggle);
   const field=(parent:HTMLElement,label:string,value?:string) => {
-    if (!value) return;
     const line=document.createElement("div");
-    line.textContent=label+": "+value;
+    line.style.marginTop="6px";
+    line.textContent=label+": "+(value || "Não informado pela fonte");
     parent.append(line);
   };
   field(popup,"Tipo",siteType(site));
   if (!site.tipologia && site.descricaoTipologicaSicg) field(popup,"Evidência","descrição do SICG");
-  field(popup,"Áreas",site.areas);
+  if (site.areas) field(popup,"Áreas",site.areas);
   field(details,"Código IPHAN",site.codigo);
   field(details,"Classificação",site.classificacao);
   field(details,"Cadastro",site.cadastro);
   field(details,"Síntese",site.sintese);
   field(details,"Categoria do bem",site.tipoBem);
+  if (site.id > 0) field(details,"Identificador SICG",String(site.id));
   field(details,"Fonte",site.fonte ?? "IPHAN / SICG");
+  if (site.consultadoEm) field(details,"Consulta",site.consultadoEm);
   const official=document.createElement("a");
   if (site.ficha) official.href=site.ficha;
   official.target="_blank";
@@ -553,7 +556,7 @@ export function archaeologicalFeaturePopup(properties:Record<string,unknown> | n
   if (!usable) return null;
   const isIphan = Boolean(properties.id_sicg || code);
   return iphanResultPopup({
-    id:0,
+    id:Number(field("id_sicg","id_bem","id")) || 0,
     nome:field("nome","nome_sitio","nome_do_sitio","nm_sitio","site_name","identificacao_bem","denominacao_bem","name","titulo") ?? "",
     codigo:code ?? field("codigo","id") ?? "",
     classificacao:field("classificacao","ds_classificacao","categoria") ?? "",
@@ -564,6 +567,7 @@ export function archaeologicalFeaturePopup(properties:Record<string,unknown> | n
     tipoBem:category,
     areas:field("areas"),
     fonte:field("fonte","source") ?? (isIphan ? "IPHAN / SICG ou CNSA" : layerName),
+    consultadoEm:field("consultado_em","consultadoEm"),
     ficha:isIphan ? "https://sicg.iphan.gov.br/sicg/pesquisarBem" : undefined,
   });
 }

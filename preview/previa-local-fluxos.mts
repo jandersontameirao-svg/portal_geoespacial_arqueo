@@ -480,13 +480,14 @@ function iphanPopupFields(record:Row) {
   };
 }
 function annotateIphanVector(file:Row) {
-  if (file.analysisKind !== "iphan-influence") return file.vector;
+  if (!["iphan-influence","iphan-axis-distance"].includes(file.analysisKind)) return file.vector;
   return {...file.vector,features:file.vector.features.map((feature:Row) => {
     const props = feature.properties;
     const saved = (state.iphanKnowledge ?? []).findLast(row => row.id === props.id_sicg);
     return {...feature,properties:{...props,...iphanPopupFields({
-      id:props.id_sicg,nome:saved?.nome ?? props.name,codigo:props.codigo_iphan,
-      classificacao:saved?.classificacao,sintese:saved?.sintese,cadastro:saved?.cadastro,
+      id:props.id_sicg,nome:saved?.nome ?? props.nome ?? props.name,codigo:props.codigo_iphan,
+      classificacao:saved?.classificacao ?? props.classificacao,sintese:saved?.sintese ?? props.sintese,
+      cadastro:saved?.cadastro ?? props.cadastro,tipoBem:props.tipoBem,tipologia:props.tipologia,
     })}};
   })};
 }
