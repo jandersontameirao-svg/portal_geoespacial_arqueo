@@ -2,7 +2,9 @@ import { useState, useEffect } from "react";
 import Joyride, { CallBackProps, STATUS, Step, ACTIONS, EVENTS } from "react-joyride";
 import { useAuth } from "@/_core/hooks/useAuth";
 
-const TOUR_COMPLETED_KEY = "portal_tour_completed";
+// Versionado: ao incluir o passo do Acervo SharePoint, o tour reaparece uma vez
+// para quem já o havia concluído, garantindo que todos vejam a nova instrução.
+const TOUR_COMPLETED_KEY = "portal_tour_completed_v2";
 
 const tourSteps: Step[] = [
   {
@@ -40,6 +42,24 @@ const tourSteps: Step[] = [
         <p className="text-sm text-muted-foreground">
           Acesse ferramentas avançadas como Mapas Técnicos ABNT, Atlas Automático
           e Repositório de Arquivos.
+        </p>
+      </div>
+    ),
+    placement: "bottom",
+  },
+  {
+    target: '[data-tour="tools-menu"]',
+    content: (
+      <div>
+        <h4 className="font-semibold mb-1">📍 Acervo SharePoint (Coletor IPHAN)</h4>
+        <p className="text-sm text-muted-foreground">
+          É aqui! Clique em <strong>Ferramentas</strong> e escolha{" "}
+          <strong>"Acervo SharePoint (Coletor)"</strong> para navegar o acervo coletado e abrir
+          os arquivos <strong>georreferenciados</strong> direto no mapa.
+        </p>
+        <p className="text-sm text-muted-foreground mt-2">
+          Dica: dentro de uma coleção, o botão <strong>"Só geo"</strong> lista de uma vez só os
+          arquivos georreferenciados, sem precisar entrar pasta por pasta.
         </p>
       </div>
     ),
