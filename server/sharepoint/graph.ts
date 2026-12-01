@@ -257,9 +257,9 @@ const geoScanCache = new Map<string, GeoFileEntry[]>();
 /**
  * Varre uma pasta (tipicamente uma coleção, ex.: "Zanettini") e devolve uma lista
  * PLANA só com os arquivos geoespaciais que estão nas subpastas "Georreferenciados"
- * de cada processo — ignorando os "Documentos". Barato: usa 1 chamada com
- * `$expand=children` para achar as pastas Georreferenciados e só então entra nelas;
- * o resultado é cacheado por pasta. Microsoft Graph não cobra por chamada.
+ * de cada processo — ignorando os "Documentos". Lista cada processo e entra na sua
+ * subpasta "Georreferenciados" (a Graph não suporta $expand=children em driveItem),
+ * com concorrência leve; o resultado é cacheado por pasta. Graph não cobra por chamada.
  */
 export async function listCollectionGeo(
   driveId: string,
@@ -269,47 +269,39 @@ export async function listCollectionGeo(
   const cached = geoScanCache.get(cacheKey);
   if (cached) return cached;
 
-  // Passo 1: lista os processos + seus filhos imediatos (Documentos/Georreferenciados)
-  // numa só varredura, via $expand=children. Identifica as pastas "Georreferenciados".
-  const geoFolders: { processName: string; folderId: string }[] = [];
-  let url: string | null =
-    `/drives/${driveId}/items/${folderItemId}/children` +
-    `?$select=id,name,folder&$expand=children($select=id,name,folder,file,size)&$top=100`;
-  let guard = 0;
-  while (url && guard < 50) {
-    const page: {
-      value: Array<GraphDriveItem & { children?: GraphDriveItem[] }>;
-      "@odata.nextLink"?: string;
-    } = await graphGet(url);
-    for (const proc of page.value) {
-      if (!proc.folder) continue; // no nível da coleção, só nos interessam pastas (processos)
-      for (const child of proc.children ?? []) {
-        if (child.folder && /georreferenciad/i.test(child.name)) {
-          geoFolders.push({ processName: proc.name, folderId: child.id });
-        }
-      }
-    }
-    url = page["@odata.nextLink"] ?? null;
-    guard += 1;
-  }
+  // Passo 1: lista os processos (filhos diretos da coleção).
+  const processes = (await listChildrenByItemId(driveId, folderItemId)).filter(
+    (p) => p.isFolder,
+  );
 
-  // Passo 2: entra em cada "Georreferenciados" e coleta os arquivos geo (1 chamada cada).
+  // Passo 2: em cada processo, acha a subpasta "Georreferenciados" e coleta os arquivos
+  // geo. Concorrência leve (5 por vez) para ser rápido sem estressar o Graph.
   const results: GeoFileEntry[] = [];
-  for (const gf of geoFolders) {
-    const items = await listChildrenByItemId(driveId, gf.folderId);
-    for (const it of items) {
-      if (!it.isFolder && it.isGeo) {
-        results.push({ ...it, processName: gf.processName });
-      } else if (it.isFolder) {
-        // Georreferenciados com subpastas: desce um nível a mais.
-        const sub = await listChildrenByItemId(driveId, it.id);
-        for (const s of sub) {
-          if (!s.isFolder && s.isGeo) {
-            results.push({ ...s, processName: `${gf.processName} / ${it.name}` });
+  const CONCURRENCY = 5;
+  for (let i = 0; i < processes.length; i += CONCURRENCY) {
+    const batch = processes.slice(i, i + CONCURRENCY);
+    await Promise.all(
+      batch.map(async (proc) => {
+        const children = await listChildrenByItemId(driveId, proc.id);
+        for (const child of children) {
+          if (!child.isFolder || !/georreferenciad/i.test(child.name)) continue;
+          const files = await listChildrenByItemId(driveId, child.id);
+          for (const f of files) {
+            if (!f.isFolder && f.isGeo) {
+              results.push({ ...f, processName: proc.name });
+            } else if (f.isFolder) {
+              // Georreferenciados com subpastas: desce um nível a mais.
+              const sub = await listChildrenByItemId(driveId, f.id);
+              for (const s of sub) {
+                if (!s.isFolder && s.isGeo) {
+                  results.push({ ...s, processName: `${proc.name} / ${f.name}` });
+                }
+              }
+            }
           }
         }
-      }
-    }
+      }),
+    );
   }
 
   results.sort(
