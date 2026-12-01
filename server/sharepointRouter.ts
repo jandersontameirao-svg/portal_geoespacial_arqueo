@@ -13,6 +13,7 @@ import {
   isSharePointConfigured,
   listRoot,
   listFolder,
+  listCollectionGeo,
   downloadItem,
   type SharePointItem,
 } from "./sharepoint/graph";
@@ -57,6 +58,22 @@ export const sharepointRouter = router({
       ensureConfigured();
       try {
         return await listFolder(input.driveId, input.itemId);
+      } catch (error) {
+        wrapGraphError(error);
+      }
+    }),
+
+  /**
+   * Modo "Só georreferenciados": varre uma pasta (ex.: uma coleção) e devolve uma
+   * lista PLANA só com os arquivos geo das subpastas "Georreferenciados", sem o
+   * usuário precisar navegar processo por processo. Resultado cacheado no servidor.
+   */
+  geoInFolder: protectedProcedure
+    .input(z.object({ driveId: z.string().min(1), itemId: z.string().min(1) }))
+    .query(async ({ input }) => {
+      ensureConfigured();
+      try {
+        return await listCollectionGeo(input.driveId, input.itemId);
       } catch (error) {
         wrapGraphError(error);
       }

@@ -73,6 +73,8 @@ export default function SharePointImport() {
   const [crumbs, setCrumbs] = useState<Crumb[]>([]);
   const [opened, setOpened] = useState<OpenedLayer | null>(null);
   const [openingId, setOpeningId] = useState<string | null>(null);
+  // Modo "Só georreferenciados": pasta-alvo cuja varredura plana está sendo exibida.
+  const [geoTarget, setGeoTarget] = useState<{ id: string; name: string } | null>(null);
 
   const statusQuery = trpc.sharepoint.status.useQuery(undefined, {
     enabled: isAuthenticated,
@@ -94,6 +96,13 @@ export default function SharePointImport() {
   const activeQuery = atRoot ? rootQuery : listQuery;
   const items = activeQuery.data?.items ?? [];
 
+  // Varredura "só georreferenciados" da pasta-alvo (quando o modo está ativo).
+  const geoQuery = trpc.sharepoint.geoInFolder.useQuery(
+    { driveId: driveId ?? "", itemId: geoTarget?.id ?? "" },
+    { enabled: Boolean(driveId) && Boolean(geoTarget) },
+  );
+  const geoFiles = geoQuery.data ?? [];
+
   const openMutation = trpc.sharepoint.open.useMutation({
     onSuccess: (data) => {
       setOpened(data as OpenedLayer);
@@ -108,11 +117,13 @@ export default function SharePointImport() {
   });
 
   function enterFolder(item: { id: string; name: string }) {
+    setGeoTarget(null);
     setCrumbs((prev) => [...prev, { id: item.id, name: item.name }]);
   }
 
   function goToCrumb(index: number) {
     // index === -1 => raiz
+    setGeoTarget(null);
     setCrumbs((prev) => prev.slice(0, index + 1));
   }
 
@@ -196,36 +207,109 @@ export default function SharePointImport() {
             </div>
           </CardHeader>
           <CardContent className="flex-1 overflow-y-auto">
-            {configured && activeQuery.isLoading && (
+            {geoTarget && (
+              <div>
+                <div className="mb-2 flex items-center gap-2">
+                  <Button size="sm" variant="ghost" className="gap-1 px-2" onClick={() => setGeoTarget(null)}>
+                    <ChevronRight className="h-4 w-4 rotate-180" /> Voltar
+                  </Button>
+                  <span className="truncate text-sm font-medium" title={geoTarget.name}>
+                    <MapPin className="mr-1 inline h-4 w-4 text-sky-500" />
+                    Georreferenciados · {geoTarget.name}
+                  </span>
+                </div>
+                {geoQuery.isLoading && (
+                  <div className="flex items-center gap-2 py-6 text-slate-500">
+                    <Loader2 className="h-4 w-4 animate-spin" /> Varrendo os processos…
+                  </div>
+                )}
+                {geoQuery.isError && (
+                  <div className="py-6 text-sm text-red-600">
+                    Erro: {(geoQuery.error as { message?: string })?.message}
+                  </div>
+                )}
+                {!geoQuery.isLoading && !geoQuery.isError && geoFiles.length === 0 && (
+                  <div className="py-6 text-sm text-slate-500">
+                    Nenhum arquivo georreferenciado encontrado nesta pasta.
+                  </div>
+                )}
+                {!geoQuery.isLoading && geoFiles.length > 0 && (
+                  <div className="mb-2 text-xs text-slate-400">
+                    {geoFiles.length} arquivo(s) geo encontrado(s).
+                  </div>
+                )}
+                <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {geoFiles.map((g) => (
+                    <li key={g.id} className="flex items-center gap-2 py-2">
+                      <MapPin className="h-4 w-4 shrink-0 text-sky-500" />
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-sm" title={g.name}>
+                          {g.name}
+                        </div>
+                        <div className="truncate text-xs text-slate-400" title={g.processName}>
+                          {g.processName}
+                        </div>
+                      </div>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="shrink-0"
+                        disabled={openingId === g.id}
+                        onClick={() => openFile(g)}
+                      >
+                        {openingId === g.id ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          "Abrir no mapa"
+                        )}
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {!geoTarget && configured && activeQuery.isLoading && (
               <div className="flex items-center gap-2 py-6 text-slate-500">
                 <Loader2 className="h-4 w-4 animate-spin" /> Listando…
               </div>
             )}
-            {configured && activeQuery.isError && (
+            {!geoTarget && configured && activeQuery.isError && (
               <div className="py-6 text-sm text-red-600">
                 Erro ao listar: {(activeQuery.error as { message?: string })?.message}
               </div>
             )}
-            {configured && !activeQuery.isLoading && items.length === 0 && (
+            {!geoTarget && configured && !activeQuery.isLoading && items.length === 0 && (
               <div className="py-6 text-sm text-slate-500">Pasta vazia.</div>
             )}
             <ul className="divide-y divide-slate-100 dark:divide-slate-800">
-              {items.map((item) => (
+              {!geoTarget && items.map((item) => (
                 <li key={item.id}>
                   {item.isFolder ? (
-                    <button
-                      className="flex w-full items-center gap-2 py-2 text-left hover:bg-slate-50 dark:hover:bg-slate-800/50"
-                      onClick={() => enterFolder(item)}
-                    >
-                      <Folder className="h-4 w-4 shrink-0 text-amber-500" />
-                      <span className="flex-1 truncate">{item.name}</span>
-                      {item.childCount > 0 && (
-                        <Badge variant="secondary" className="shrink-0">
-                          {item.childCount}
-                        </Badge>
-                      )}
-                      <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
-                    </button>
+                    <div className="flex items-center gap-1 py-1">
+                      <button
+                        className="flex flex-1 items-center gap-2 rounded px-1 py-1 text-left hover:bg-slate-50 dark:hover:bg-slate-800/50"
+                        onClick={() => enterFolder(item)}
+                      >
+                        <Folder className="h-4 w-4 shrink-0 text-amber-500" />
+                        <span className="flex-1 truncate">{item.name}</span>
+                        {item.childCount > 0 && (
+                          <Badge variant="secondary" className="shrink-0">
+                            {item.childCount}
+                          </Badge>
+                        )}
+                        <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
+                      </button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="shrink-0 gap-1 px-2 text-sky-600"
+                        title={`Listar só os georreferenciados de "${item.name}" (sem navegar pasta por pasta)`}
+                        onClick={() => setGeoTarget({ id: item.id, name: item.name })}
+                      >
+                        <MapPin className="h-4 w-4" />
+                        <span className="hidden sm:inline">Só geo</span>
+                      </Button>
+                    </div>
                   ) : (
                     <div className="flex items-center gap-2 py-2">
                       {item.isGeo ? (

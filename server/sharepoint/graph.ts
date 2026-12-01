@@ -245,6 +245,82 @@ export async function listFolder(
   return { driveId, items };
 }
 
+/** Arquivo geoespacial achatado (sem precisar navegar), com o processo de origem. */
+export interface GeoFileEntry extends SharePointItem {
+  /** Nome do processo (pasta) de onde o arquivo veio, para dar contexto na lista. */
+  processName: string;
+}
+
+// Cache do resultado da varredura "só georreferenciados" por pasta (coleção/processo).
+const geoScanCache = new Map<string, GeoFileEntry[]>();
+
+/**
+ * Varre uma pasta (tipicamente uma coleção, ex.: "Zanettini") e devolve uma lista
+ * PLANA só com os arquivos geoespaciais que estão nas subpastas "Georreferenciados"
+ * de cada processo — ignorando os "Documentos". Barato: usa 1 chamada com
+ * `$expand=children` para achar as pastas Georreferenciados e só então entra nelas;
+ * o resultado é cacheado por pasta. Microsoft Graph não cobra por chamada.
+ */
+export async function listCollectionGeo(
+  driveId: string,
+  folderItemId: string,
+): Promise<GeoFileEntry[]> {
+  const cacheKey = `${driveId}|${folderItemId}`;
+  const cached = geoScanCache.get(cacheKey);
+  if (cached) return cached;
+
+  // Passo 1: lista os processos + seus filhos imediatos (Documentos/Georreferenciados)
+  // numa só varredura, via $expand=children. Identifica as pastas "Georreferenciados".
+  const geoFolders: { processName: string; folderId: string }[] = [];
+  let url: string | null =
+    `/drives/${driveId}/items/${folderItemId}/children` +
+    `?$select=id,name,folder&$expand=children($select=id,name,folder,file,size)&$top=100`;
+  let guard = 0;
+  while (url && guard < 50) {
+    const page: {
+      value: Array<GraphDriveItem & { children?: GraphDriveItem[] }>;
+      "@odata.nextLink"?: string;
+    } = await graphGet(url);
+    for (const proc of page.value) {
+      if (!proc.folder) continue; // no nível da coleção, só nos interessam pastas (processos)
+      for (const child of proc.children ?? []) {
+        if (child.folder && /georreferenciad/i.test(child.name)) {
+          geoFolders.push({ processName: proc.name, folderId: child.id });
+        }
+      }
+    }
+    url = page["@odata.nextLink"] ?? null;
+    guard += 1;
+  }
+
+  // Passo 2: entra em cada "Georreferenciados" e coleta os arquivos geo (1 chamada cada).
+  const results: GeoFileEntry[] = [];
+  for (const gf of geoFolders) {
+    const items = await listChildrenByItemId(driveId, gf.folderId);
+    for (const it of items) {
+      if (!it.isFolder && it.isGeo) {
+        results.push({ ...it, processName: gf.processName });
+      } else if (it.isFolder) {
+        // Georreferenciados com subpastas: desce um nível a mais.
+        const sub = await listChildrenByItemId(driveId, it.id);
+        for (const s of sub) {
+          if (!s.isFolder && s.isGeo) {
+            results.push({ ...s, processName: `${gf.processName} / ${it.name}` });
+          }
+        }
+      }
+    }
+  }
+
+  results.sort(
+    (a, b) =>
+      a.processName.localeCompare(b.processName, "pt-BR") ||
+      a.name.localeCompare(b.name, "pt-BR"),
+  );
+  geoScanCache.set(cacheKey, results);
+  return results;
+}
+
 /** Baixa o conteúdo bruto de um arquivo pelo id do item. */
 export async function downloadItem(driveId: string, itemId: string): Promise<Buffer> {
   const token = await getAppToken();
