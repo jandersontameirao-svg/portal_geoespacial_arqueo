@@ -58,6 +58,8 @@ import { DEFAULT_BASEMAP, SELECTABLE_BASEMAPS } from "@/lib/basemaps";
 import LeafletDrawControl from "./LeafletDrawControl";
 import GlobalMapPanels from "./GlobalMapPanels";
 import { BaseLayerMapOverlays } from "./BaseLayersPanel";
+import ExternalMapLayers from "./ExternalMapLayers";
+import ExternalLayersChip from "./ExternalLayersChip";
 import ConnectionWmsLayers from "./ConnectionWmsLayers";
 import IbgeLocalLayers from "./IbgeLocalLayers";
 import IphanSitesLayer from "./IphanSitesLayer";
@@ -662,6 +664,8 @@ export default function GlobeViewer({
             maxNativeZoom={activeBasemap.maxZoom}
           />
           <BaseLayerMapOverlays />
+          {/* Camadas externas (ex.: arquivos abertos do Acervo SharePoint) */}
+          <ExternalMapLayers />
           <ConnectionWmsLayers />
           <ArcGisRestLayers />
           <IbgeLocalLayers />
@@ -1033,6 +1037,9 @@ export default function GlobeViewer({
           })}
         </MapContainer>
       )}
+
+      {/* Chip das camadas do Acervo (externas) sobre o mapa */}
+      {viewMode === "2d" && <ExternalLayersChip />}
 
       {/* Controles Flutuantes */}
       <div className="absolute top-4 right-3 flex flex-col gap-2 z-[900]">
