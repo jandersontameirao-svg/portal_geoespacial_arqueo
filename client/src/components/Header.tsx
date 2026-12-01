@@ -256,6 +256,18 @@ export default function Header() {
               </DropdownMenuContent>
             </DropdownMenu>
 
+            {/* Acervo (atalho direto para o Acervo SharePoint do Coletor) */}
+            <Link href="/sharepoint">
+              <a data-tour="acervo" className={`px-4 py-2 rounded-lg text-sm font-medium transition-all ${
+                isActive("/sharepoint")
+                  ? "bg-orange-100 dark:bg-orange-900/30 text-orange-700 dark:text-orange-400"
+                  : "text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+              }`}>
+                <CloudDownload className="w-4 h-4 inline-block mr-1.5 -mt-0.5" />
+                Acervo
+              </a>
+            </Link>
+
             {/* Administração Dropdown (apenas admin) */}
             {user?.role === "admin" && (
               <DropdownMenu>
@@ -457,6 +469,13 @@ export default function Header() {
                   <DropdownMenuItem className="cursor-pointer">
                     <FileUp className="mr-2 h-4 w-4" />
                     Arquivos
+                  </DropdownMenuItem>
+                </Link>
+                <DropdownMenuSeparator />
+                <Link href="/sharepoint">
+                  <DropdownMenuItem className="cursor-pointer">
+                    <CloudDownload className="mr-2 h-4 w-4 text-sky-500" />
+                    Acervo
                   </DropdownMenuItem>
                 </Link>
                 {user?.role === "admin" && (

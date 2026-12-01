@@ -4,7 +4,7 @@ import { useAuth } from "@/_core/hooks/useAuth";
 
 // Versionado: ao incluir o passo do Acervo SharePoint, o tour reaparece uma vez
 // para quem já o havia concluído, garantindo que todos vejam a nova instrução.
-const TOUR_COMPLETED_KEY = "portal_tour_completed_v2";
+const TOUR_COMPLETED_KEY = "portal_tour_completed_v3";
 
 const tourSteps: Step[] = [
   {
@@ -22,42 +22,42 @@ const tourSteps: Step[] = [
     disableBeacon: true,
   },
   {
-    target: '[data-tour="projects"]',
+    target: "body",
     content: (
-      <div>
+      <div className="text-center">
         <h4 className="font-semibold mb-1">Projetos</h4>
         <p className="text-sm text-muted-foreground">
-          Acesse seus projetos geoespaciais. Cada projeto pode conter múltiplas camadas,
-          arquivos e geometrias.
+          No menu lateral, em <strong>Projetos</strong>, você acessa seus projetos geoespaciais.
+          Cada projeto pode conter múltiplas camadas, arquivos e geometrias.
         </p>
       </div>
     ),
-    placement: "bottom",
+    placement: "center",
+    disableBeacon: true,
   },
   {
-    target: '[data-tour="tools-menu"]',
+    target: "body",
     content: (
-      <div>
+      <div className="text-center">
         <h4 className="font-semibold mb-1">Ferramentas</h4>
         <p className="text-sm text-muted-foreground">
-          Acesse ferramentas avançadas como Mapas Técnicos ABNT, Atlas Automático
-          e Repositório de Arquivos.
+          No menu <strong>Ferramentas</strong> ficam os recursos avançados: Atena, Mapas Técnicos
+          ABNT, Atlas Automático, Estúdios, Malha de Campo e mais.
         </p>
       </div>
     ),
-    placement: "bottom",
+    placement: "center",
+    disableBeacon: true,
   },
   {
-    // Cartão central (não ancorado a um menu) para aparecer sempre, mesmo na home
-    // onde a barra de navegação fica recolhida.
     target: "body",
     content: (
       <div className="text-center">
         <h3 className="text-lg font-bold mb-2">📍 Acervo SharePoint (Coletor IPHAN)</h3>
         <p className="text-sm text-muted-foreground">
-          Para ver os arquivos coletados, abra o menu <strong>Ferramentas</strong> (no topo da
-          página) e escolha <strong>"Acervo SharePoint (Coletor)"</strong>. Lá você navega o acervo
-          e abre os arquivos <strong>georreferenciados</strong> direto no mapa.
+          Clique em <strong>Acervo</strong> no menu lateral (entre Ferramentas e Configurações)
+          para navegar o acervo coletado e abrir os arquivos <strong>georreferenciados</strong>
+          {" "}direto no mapa.
         </p>
         <p className="text-sm text-muted-foreground mt-2">
           Dica: dentro de uma coleção, use o botão <strong>"Só geo"</strong> para listar de uma vez
@@ -69,66 +69,59 @@ const tourSteps: Step[] = [
     disableBeacon: true,
   },
   {
-    target: '[data-tour="search"]',
+    target: "body",
     content: (
-      <div>
+      <div className="text-center">
         <h4 className="font-semibold mb-1">Busca Global</h4>
         <p className="text-sm text-muted-foreground">
-          Use Ctrl+K para buscar rapidamente projetos, arquivos e camadas em todo o sistema.
+          Use <strong>Ctrl+K</strong> para buscar rapidamente projetos, arquivos e camadas em todo
+          o sistema.
         </p>
       </div>
     ),
-    placement: "bottom",
+    placement: "center",
+    disableBeacon: true,
   },
   {
-    target: '[data-tour="notifications"]',
+    target: "body",
     content: (
-      <div>
+      <div className="text-center">
         <h4 className="font-semibold mb-1">Notificações</h4>
         <p className="text-sm text-muted-foreground">
-          Receba alertas sobre novos convites, uploads concluídos e atividades importantes.
+          No <strong>sino</strong>, você recebe alertas sobre novos convites, uploads concluídos
+          e atividades importantes.
         </p>
       </div>
     ),
-    placement: "bottom",
+    placement: "center",
+    disableBeacon: true,
   },
   {
-    target: '[data-tour="user-menu"]',
+    target: "body",
     content: (
-      <div>
+      <div className="text-center">
         <h4 className="font-semibold mb-1">Menu do Usuário</h4>
         <p className="text-sm text-muted-foreground">
-          Acesse seu perfil, configurações de segurança (MFA) e faça logout.
+          No seu <strong>nome</strong>, acesse seu perfil, segurança (MFA) e faça logout.
         </p>
       </div>
     ),
-    placement: "bottom-end",
+    placement: "center",
+    disableBeacon: true,
   },
   {
-    target: '[data-tour="globe"]',
+    target: "body",
     content: (
-      <div>
-        <h4 className="font-semibold mb-1">Visualizador 3D</h4>
+      <div className="text-center">
+        <h4 className="font-semibold mb-1">Mapa 2D / 3D</h4>
         <p className="text-sm text-muted-foreground">
-          Explore seus dados geoespaciais no globo 3D interativo. Use os controles
-          para alternar entre visualização 2D/3D, adicionar geometrias e importar arquivos.
+          Explore seus dados geoespaciais no mapa interativo. Use os controles para alternar entre
+          2D/3D, adicionar geometrias e importar arquivos.
         </p>
       </div>
     ),
-    placement: "left",
-  },
-  {
-    target: '[data-tour="control-panel"]',
-    content: (
-      <div>
-        <h4 className="font-semibold mb-1">Painel de Controle</h4>
-        <p className="text-sm text-muted-foreground">
-          Acesso rápido a todas as ferramentas e funcionalidades administrativas
-          diretamente da página inicial.
-        </p>
-      </div>
-    ),
-    placement: "right",
+    placement: "center",
+    disableBeacon: true,
   },
   {
     target: "body",
