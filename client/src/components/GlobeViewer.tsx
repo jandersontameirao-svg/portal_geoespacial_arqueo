@@ -281,36 +281,39 @@ export default function GlobeViewer({
     if (!newestExternal || newestExternal.id === lastFocusedExternalId.current) return;
     const focus = (): boolean => {
       const map = mapRef.current;
-      if (!map) return false; // mapa ainda não montou; retenta
+      if (!map) { console.warn("[ACERVO-FOCUS] map ainda null; retenta"); return false; }
       const size = map.getSize();
       if (size.x === 0 || size.y === 0) {
-        // Container ainda sem tamanho real: fitBounds daria resultado errado.
+        console.warn("[ACERVO-FOCUS] size 0; invalidateSize + retenta", size);
         map.invalidateSize({ pan: false });
-        return false; // retenta
+        return false;
       }
       let bounds: L.LatLngBounds | null = null;
       const b = newestExternal.bounds;
       if (b) bounds = L.latLngBounds([b.south, b.west], [b.north, b.east]);
+      console.warn("[ACERVO-FOCUS] server bounds", JSON.stringify(b), "valid?", bounds?.isValid());
       if (!bounds || !bounds.isValid()) {
         try {
           const computed = L.geoJSON(newestExternal.geojson as any).getBounds();
+          console.warn("[ACERVO-FOCUS] geojson bounds valid?", computed.isValid(), computed.toBBoxString?.());
           if (computed.isValid()) bounds = computed;
-        } catch {
-          /* geometria ilegível */
+        } catch (e) {
+          console.warn("[ACERVO-FOCUS] erro ao calcular bounds do geojson", e);
         }
       }
-      // Marca como resolvido só quando de fato conseguimos agir.
       lastFocusedExternalId.current = newestExternal.id;
-      if (!bounds || !bounds.isValid()) return true; // nada a enquadrar
+      if (!bounds || !bounds.isValid()) { console.warn("[ACERVO-FOCUS] sem bounds válidos; aborta"); return true; }
       const center = bounds.getCenter();
       const zoom = Math.min(17, map.getBoundsZoom(bounds));
+      console.warn("[ACERVO-FOCUS] FIT center", center.lat, center.lng, "zoom", zoom);
       setViewMode("2d");
       setCurrentPosition(prev => ({ ...prev, latitude: center.lat, longitude: center.lng }));
       setMapZoom(zoom);
       try {
         map.fitBounds(bounds, { padding: [24, 24], maxZoom: 17, animate: false });
-      } catch {
-        /* ignora */
+        console.warn("[ACERVO-FOCUS] fitBounds OK; zoom agora", map.getZoom());
+      } catch (e) {
+        console.warn("[ACERVO-FOCUS] fitBounds erro", e);
       }
       return true;
     };
