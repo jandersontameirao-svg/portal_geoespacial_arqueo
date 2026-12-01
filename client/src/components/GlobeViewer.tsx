@@ -316,16 +316,25 @@ export default function GlobeViewer({
         map.invalidateSize({ pan: false });
         return false; // container ainda sem tamanho; retenta
       }
+      // Enquadra a UNIÃO de TODAS as camadas externas, para sobreposição de várias
+      // malhas: todas cabem na tela (não só a última aberta).
       let bounds: L.LatLngBounds | null = null;
-      const b = newestExternal.bounds;
-      if (isGeoBounds(b)) bounds = L.latLngBounds([b.south, b.west], [b.north, b.east]);
-      if (!bounds || !bounds.isValid()) {
-        try {
-          const computed = L.geoJSON(newestExternal.geojson as any).getBounds();
-          if (computed.isValid()) bounds = computed;
-        } catch {
-          /* geometria ilegível */
+      for (const layer of externalLayers) {
+        let lb: L.LatLngBounds | null = null;
+        if (isGeoBounds(layer.bounds)) {
+          lb = L.latLngBounds(
+            [layer.bounds.south, layer.bounds.west],
+            [layer.bounds.north, layer.bounds.east],
+          );
+        } else {
+          try {
+            const computed = L.geoJSON(layer.geojson as any).getBounds();
+            if (computed.isValid()) lb = computed;
+          } catch {
+            /* geometria ilegível */
+          }
         }
+        if (lb && lb.isValid()) bounds = bounds ? bounds.extend(lb) : lb;
       }
       lastFocusedExternalId.current = newestExternal.id;
       if (!bounds || !bounds.isValid()) return true;

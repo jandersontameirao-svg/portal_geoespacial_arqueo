@@ -28,7 +28,16 @@ import {
   Loader2,
   CloudDownload,
   AlertTriangle,
+  Layers,
+  X,
 } from "lucide-react";
+
+/** Arquivo selecionável para abrir no mapa. */
+interface GeoPick {
+  id: string;
+  name: string;
+  size: number;
+}
 
 interface Crumb {
   id: string;
@@ -40,6 +49,10 @@ export default function SharePointImport() {
   const [, navigate] = useLocation();
   const [crumbs, setCrumbs] = useState<Crumb[]>([]);
   const [openingId, setOpeningId] = useState<string | null>(null);
+  // Seleção múltipla: arquivos marcados para abrir juntos (sobreposição de malhas).
+  const [selected, setSelected] = useState<Record<string, GeoPick>>({});
+  // Progresso da abertura em lote.
+  const [batch, setBatch] = useState<{ done: number; total: number } | null>(null);
   // Modo "só georreferenciados": pasta-alvo cuja varredura plana está sendo exibida.
   // mode "collection" = varre toda a coleção; "process" = só os geo daquele processo.
   const [geoTarget, setGeoTarget] = useState<
@@ -79,30 +92,35 @@ export default function SharePointImport() {
   const geoQuery = geoTarget?.mode === "process" ? geoProcessQuery : geoCollectionQuery;
   const geoFiles = geoQuery.data ?? [];
 
-  const openMutation = trpc.sharepoint.open.useMutation({
-    onSuccess: (data) => {
-      // Carrega no MAPA PRINCIPAL (store de camadas externas) e navega para o Início.
-      addExternalLayer({
-        id: `sp-${Date.now()}`,
-        name: data.name,
-        geojson: data.geojson as GeoJsonObject,
-        bounds: data.bounds ?? null,
-        crs: data.crs ?? null,
-        source: "Acervo SharePoint",
-      });
-      if ((data.featureCount ?? 0) === 0) {
-        toast.warning(`"${data.name}" aberto no mapa principal, mas sem feições legíveis.`);
-      } else {
-        toast.success(`"${data.name}" aberto no mapa principal (${data.featureCount} feições).`);
-      }
-      navigate("/");
-    },
-    onError: (err) => toast.error(err.message),
-    onSettled: () => setOpeningId(null),
-  });
+  const openMutation = trpc.sharepoint.open.useMutation();
+
+  /** Baixa+converte um arquivo e adiciona como camada no mapa principal (sem navegar). */
+  async function addToMap(item: GeoPick): Promise<number> {
+    const data = await openMutation.mutateAsync({
+      driveId: driveId!,
+      itemId: item.id,
+      name: item.name,
+      size: item.size,
+    });
+    addExternalLayer({
+      // id estável pelo item: reabrir o mesmo arquivo atualiza a camada (não duplica).
+      id: `sp-${item.id}`,
+      name: data.name,
+      geojson: data.geojson as GeoJsonObject,
+      bounds: data.bounds ?? null,
+      crs: data.crs ?? null,
+      source: "Acervo SharePoint",
+    });
+    return data.featureCount ?? 0;
+  }
+
+  function clearSelection() {
+    setSelected({});
+  }
 
   function enterFolder(item: { id: string; name: string }) {
     setGeoTarget(null);
+    clearSelection();
     setCrumbs((prev) => [...prev, { id: item.id, name: item.name }]);
   }
 
@@ -110,6 +128,7 @@ export default function SharePointImport() {
   // DENTRO de uma coleção ela é um processo (abre direto os geo daquele processo —
   // fluxo Acervo > coleção > processo > georreferenciados do processo).
   function onFolderClick(item: { id: string; name: string }) {
+    clearSelection();
     if (crumbs.length >= 1) {
       setGeoTarget({ id: item.id, name: item.name, mode: "process" });
     } else {
@@ -120,14 +139,78 @@ export default function SharePointImport() {
   function goToCrumb(index: number) {
     // index === -1 => raiz
     setGeoTarget(null);
+    clearSelection();
     setCrumbs((prev) => prev.slice(0, index + 1));
   }
 
-  function openFile(item: { id: string; name: string; size: number }) {
+  function toggleSelect(item: GeoPick) {
+    setSelected((prev) => {
+      const next = { ...prev };
+      if (next[item.id]) delete next[item.id];
+      else next[item.id] = item;
+      return next;
+    });
+  }
+
+  function toggleSelectAll(list: GeoPick[]) {
+    setSelected((prev) => {
+      const allSel = list.length > 0 && list.every((i) => prev[i.id]);
+      const next = { ...prev };
+      if (allSel) list.forEach((i) => delete next[i.id]);
+      else list.forEach((i) => (next[i.id] = i));
+      return next;
+    });
+  }
+
+  /** Abre um único arquivo e vai para o mapa. */
+  async function openFile(item: GeoPick) {
     if (!driveId) return;
     setOpeningId(item.id);
-    openMutation.mutate({ driveId, itemId: item.id, name: item.name, size: item.size });
+    try {
+      const features = await addToMap(item);
+      if (features === 0) {
+        toast.warning(`"${item.name}" aberto no mapa, mas sem feições legíveis.`);
+      } else {
+        toast.success(`"${item.name}" aberto no mapa principal (${features} feições).`);
+      }
+      navigate("/");
+    } catch (err) {
+      toast.error((err as Error).message);
+    } finally {
+      setOpeningId(null);
+    }
   }
+
+  /** Abre TODOS os selecionados de uma vez (sobreposição de malhas) e vai para o mapa. */
+  async function openSelected() {
+    if (!driveId) return;
+    const picks = Object.values(selected);
+    if (picks.length === 0) return;
+    setBatch({ done: 0, total: picks.length });
+    let ok = 0;
+    let fail = 0;
+    for (const pick of picks) {
+      try {
+        await addToMap(pick);
+        ok += 1;
+      } catch {
+        fail += 1;
+      }
+      setBatch((b) => (b ? { ...b, done: b.done + 1 } : b));
+    }
+    setBatch(null);
+    clearSelection();
+    if (ok > 0) {
+      toast.success(
+        `${ok} malha(s) aberta(s) no mapa principal${fail > 0 ? ` · ${fail} falharam` : ""}.`,
+      );
+      navigate("/");
+    } else {
+      toast.error("Nenhuma malha pôde ser aberta.");
+    }
+  }
+
+  const selectedCount = Object.keys(selected).length;
 
   if (authLoading) {
     return (
@@ -201,7 +284,8 @@ export default function SharePointImport() {
             ))}
           </div>
           <p className="mt-1 text-xs text-slate-400">
-            Ao abrir, o arquivo é carregado como camada no mapa principal (Início).
+            Marque vários arquivos para sobrepor as malhas no mapa principal (Início), ou
+            abra um por vez.
           </p>
         </CardHeader>
         <CardContent className="flex-1 overflow-y-auto">
@@ -235,13 +319,33 @@ export default function SharePointImport() {
                 </div>
               )}
               {!geoQuery.isLoading && geoFiles.length > 0 && (
-                <div className="mb-2 text-xs text-slate-400">
-                  {geoFiles.length} arquivo(s) geo encontrado(s).
+                <div className="mb-1 flex items-center justify-between text-xs text-slate-400">
+                  <span>{geoFiles.length} arquivo(s) geo encontrado(s).</span>
+                  <label className="flex cursor-pointer items-center gap-1.5 text-sky-600">
+                    <input
+                      type="checkbox"
+                      className="h-3.5 w-3.5 rounded border-slate-300 text-sky-600 focus:ring-sky-500"
+                      checked={geoFiles.length > 0 && geoFiles.every((g) => selected[g.id])}
+                      onChange={() =>
+                        toggleSelectAll(
+                          geoFiles.map((g) => ({ id: g.id, name: g.name, size: g.size })),
+                        )
+                      }
+                    />
+                    Selecionar todos
+                  </label>
                 </div>
               )}
               <ul className="divide-y divide-slate-100 dark:divide-slate-800">
                 {geoFiles.map((g) => (
                   <li key={g.id} className="flex items-center gap-2 py-2">
+                    <input
+                      type="checkbox"
+                      className="h-4 w-4 shrink-0 rounded border-slate-300 text-sky-600 focus:ring-sky-500"
+                      checked={Boolean(selected[g.id])}
+                      onChange={() => toggleSelect({ id: g.id, name: g.name, size: g.size })}
+                      aria-label={`Selecionar ${g.name}`}
+                    />
                     <MapPin className="h-4 w-4 shrink-0 text-sky-500" />
                     <div className="min-w-0 flex-1">
                       <div className="truncate text-sm" title={g.name}>
@@ -255,8 +359,8 @@ export default function SharePointImport() {
                       size="sm"
                       variant="outline"
                       className="shrink-0"
-                      disabled={openingId === g.id}
-                      onClick={() => openFile(g)}
+                      disabled={openingId === g.id || Boolean(batch)}
+                      onClick={() => openFile({ id: g.id, name: g.name, size: g.size })}
                     >
                       {openingId === g.id ? (
                         <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -325,10 +429,19 @@ export default function SharePointImport() {
                 ) : (
                   <div className="flex items-center gap-2 py-2">
                     {item.isGeo ? (
-                      <MapPin className="h-4 w-4 shrink-0 text-sky-500" />
+                      <input
+                        type="checkbox"
+                        className="h-4 w-4 shrink-0 rounded border-slate-300 text-sky-600 focus:ring-sky-500"
+                        checked={Boolean(selected[item.id])}
+                        onChange={() =>
+                          toggleSelect({ id: item.id, name: item.name, size: item.size })
+                        }
+                        aria-label={`Selecionar ${item.name}`}
+                      />
                     ) : (
                       <FileText className="h-4 w-4 shrink-0 text-slate-400" />
                     )}
+                    {item.isGeo && <MapPin className="h-4 w-4 shrink-0 text-sky-500" />}
                     <span
                       className={`flex-1 truncate ${item.isGeo ? "" : "text-slate-400"}`}
                       title={item.name}
@@ -339,8 +452,10 @@ export default function SharePointImport() {
                       <Button
                         size="sm"
                         variant="outline"
-                        disabled={openingId === item.id}
-                        onClick={() => openFile(item)}
+                        disabled={openingId === item.id || Boolean(batch)}
+                        onClick={() =>
+                          openFile({ id: item.id, name: item.name, size: item.size })
+                        }
                       >
                         {openingId === item.id ? (
                           <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -360,6 +475,32 @@ export default function SharePointImport() {
           </ul>
         </CardContent>
       </Card>
+
+      {/* Barra de ação: abrir vários (sobreposição de malhas) */}
+      {(selectedCount > 0 || batch) && (
+        <div className="pointer-events-none fixed inset-x-0 bottom-4 z-[1000] flex justify-center px-4">
+          <div className="pointer-events-auto flex items-center gap-3 rounded-full border border-slate-200 bg-white px-4 py-2 shadow-lg dark:border-slate-700 dark:bg-slate-900">
+            <Layers className="h-4 w-4 text-sky-500" />
+            <span className="text-sm">
+              {batch
+                ? `Abrindo ${batch.done}/${batch.total}…`
+                : `${selectedCount} selecionado(s)`}
+            </span>
+            <Button size="sm" onClick={openSelected} disabled={Boolean(batch) || selectedCount === 0}>
+              {batch ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                "Abrir no mapa (sobrepor)"
+              )}
+            </Button>
+            {!batch && (
+              <Button size="sm" variant="ghost" className="gap-1 px-2" onClick={clearSelection}>
+                <X className="h-4 w-4" /> Limpar
+              </Button>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
