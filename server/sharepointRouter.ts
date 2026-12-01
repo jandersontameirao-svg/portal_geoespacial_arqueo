@@ -14,6 +14,7 @@ import {
   listRoot,
   listFolder,
   listCollectionGeo,
+  listProcessGeo,
   downloadItem,
   type SharePointItem,
 } from "./sharepoint/graph";
@@ -74,6 +75,22 @@ export const sharepointRouter = router({
       ensureConfigured();
       try {
         return await listCollectionGeo(input.driveId, input.itemId);
+      } catch (error) {
+        wrapGraphError(error);
+      }
+    }),
+
+  /**
+   * Geo de UM processo: fluxo Acervo > coleção > processo > arquivos
+   * georreferenciados daquele processo (varre só a subpasta "Georreferenciados"
+   * do processo). Resultado cacheado no servidor.
+   */
+  processGeo: protectedProcedure
+    .input(z.object({ driveId: z.string().min(1), itemId: z.string().min(1) }))
+    .query(async ({ input }) => {
+      ensureConfigured();
+      try {
+        return await listProcessGeo(input.driveId, input.itemId);
       } catch (error) {
         wrapGraphError(error);
       }

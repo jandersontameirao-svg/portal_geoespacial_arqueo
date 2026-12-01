@@ -40,8 +40,11 @@ export default function SharePointImport() {
   const [, navigate] = useLocation();
   const [crumbs, setCrumbs] = useState<Crumb[]>([]);
   const [openingId, setOpeningId] = useState<string | null>(null);
-  // Modo "Só georreferenciados": pasta-alvo cuja varredura plana está sendo exibida.
-  const [geoTarget, setGeoTarget] = useState<{ id: string; name: string } | null>(null);
+  // Modo "só georreferenciados": pasta-alvo cuja varredura plana está sendo exibida.
+  // mode "collection" = varre toda a coleção; "process" = só os geo daquele processo.
+  const [geoTarget, setGeoTarget] = useState<
+    { id: string; name: string; mode: "collection" | "process" } | null
+  >(null);
 
   const statusQuery = trpc.sharepoint.status.useQuery(undefined, {
     enabled: isAuthenticated,
@@ -64,10 +67,16 @@ export default function SharePointImport() {
   const items = activeQuery.data?.items ?? [];
 
   // Varredura "só georreferenciados" da pasta-alvo (quando o modo está ativo).
-  const geoQuery = trpc.sharepoint.geoInFolder.useQuery(
+  // Coleção inteira (geoInFolder) OU um único processo (processGeo).
+  const geoCollectionQuery = trpc.sharepoint.geoInFolder.useQuery(
     { driveId: driveId ?? "", itemId: geoTarget?.id ?? "" },
-    { enabled: Boolean(driveId) && Boolean(geoTarget) },
+    { enabled: Boolean(driveId) && geoTarget?.mode === "collection" },
   );
+  const geoProcessQuery = trpc.sharepoint.processGeo.useQuery(
+    { driveId: driveId ?? "", itemId: geoTarget?.id ?? "" },
+    { enabled: Boolean(driveId) && geoTarget?.mode === "process" },
+  );
+  const geoQuery = geoTarget?.mode === "process" ? geoProcessQuery : geoCollectionQuery;
   const geoFiles = geoQuery.data ?? [];
 
   const openMutation = trpc.sharepoint.open.useMutation({
@@ -95,6 +104,17 @@ export default function SharePointImport() {
   function enterFolder(item: { id: string; name: string }) {
     setGeoTarget(null);
     setCrumbs((prev) => [...prev, { id: item.id, name: item.name }]);
+  }
+
+  // Clique numa pasta: na RAIZ ela é uma coleção (navega para listar os processos);
+  // DENTRO de uma coleção ela é um processo (abre direto os geo daquele processo —
+  // fluxo Acervo > coleção > processo > georreferenciados do processo).
+  function onFolderClick(item: { id: string; name: string }) {
+    if (crumbs.length >= 1) {
+      setGeoTarget({ id: item.id, name: item.name, mode: "process" });
+    } else {
+      enterFolder(item);
+    }
   }
 
   function goToCrumb(index: number) {
@@ -198,7 +218,10 @@ export default function SharePointImport() {
               </div>
               {geoQuery.isLoading && (
                 <div className="flex items-center gap-2 py-6 text-slate-500">
-                  <Loader2 className="h-4 w-4 animate-spin" /> Varrendo os processos…
+                  <Loader2 className="h-4 w-4 animate-spin" />{" "}
+                  {geoTarget.mode === "process"
+                    ? "Listando os georreferenciados do processo…"
+                    : "Varrendo os processos…"}
                 </div>
               )}
               {geoQuery.isError && (
@@ -266,27 +289,38 @@ export default function SharePointImport() {
                   <div className="flex items-center gap-1 py-1">
                     <button
                       className="flex flex-1 items-center gap-2 rounded px-1 py-1 text-left hover:bg-slate-50 dark:hover:bg-slate-800/50"
-                      onClick={() => enterFolder(item)}
+                      title={
+                        atRoot
+                          ? `Abrir a coleção "${item.name}"`
+                          : `Ver os georreferenciados do processo "${item.name}"`
+                      }
+                      onClick={() => onFolderClick(item)}
                     >
-                      <Folder className="h-4 w-4 shrink-0 text-amber-500" />
+                      {atRoot ? (
+                        <Folder className="h-4 w-4 shrink-0 text-amber-500" />
+                      ) : (
+                        <MapPin className="h-4 w-4 shrink-0 text-sky-500" />
+                      )}
                       <span className="flex-1 truncate">{item.name}</span>
-                      {item.childCount > 0 && (
+                      {atRoot && item.childCount > 0 && (
                         <Badge variant="secondary" className="shrink-0">
                           {item.childCount}
                         </Badge>
                       )}
                       <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
                     </button>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      className="shrink-0 gap-1 px-2 text-sky-600"
-                      title={`Listar só os georreferenciados de "${item.name}" (sem navegar pasta por pasta)`}
-                      onClick={() => setGeoTarget({ id: item.id, name: item.name })}
-                    >
-                      <MapPin className="h-4 w-4" />
-                      <span className="hidden sm:inline">Só geo</span>
-                    </Button>
+                    {atRoot && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="shrink-0 gap-1 px-2 text-sky-600"
+                        title={`Listar TODOS os georreferenciados da coleção "${item.name}" (todos os processos de uma vez)`}
+                        onClick={() => setGeoTarget({ id: item.id, name: item.name, mode: "collection" })}
+                      >
+                        <MapPin className="h-4 w-4" />
+                        <span className="hidden sm:inline">Todos geo</span>
+                      </Button>
+                    )}
                   </div>
                 ) : (
                   <div className="flex items-center gap-2 py-2">

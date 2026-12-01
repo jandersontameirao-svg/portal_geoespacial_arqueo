@@ -313,6 +313,62 @@ export async function listCollectionGeo(
   return results;
 }
 
+/**
+ * Varre UM processo (ex.: "01401.000108-2022-66") e devolve a lista PLANA só dos
+ * arquivos geoespaciais da(s) subpasta(s) "Georreferenciados" dele — para o fluxo
+ * Acervo > coleção > processo > geo do processo (sem o clique extra na subpasta).
+ * Se não houver subpasta "Georreferenciados", cai de volta para qualquer geo solto
+ * dentro do processo. Resultado cacheado por processo. Graph não cobra por chamada.
+ */
+export async function listProcessGeo(
+  driveId: string,
+  processItemId: string,
+): Promise<GeoFileEntry[]> {
+  const cacheKey = `proc|${driveId}|${processItemId}`;
+  const cached = geoScanCache.get(cacheKey);
+  if (cached) return cached;
+
+  const results: GeoFileEntry[] = [];
+  const children = await listChildrenByItemId(driveId, processItemId);
+  const geoFolders = children.filter(
+    (c) => c.isFolder && /georreferenciad/i.test(c.name),
+  );
+
+  if (geoFolders.length > 0) {
+    for (const folder of geoFolders) {
+      const files = await listChildrenByItemId(driveId, folder.id);
+      for (const f of files) {
+        if (!f.isFolder && f.isGeo) {
+          results.push({ ...f, processName: folder.name });
+        } else if (f.isFolder) {
+          // Georreferenciados com subpastas: desce um nível a mais.
+          const sub = await listChildrenByItemId(driveId, f.id);
+          for (const s of sub) {
+            if (!s.isFolder && s.isGeo) {
+              results.push({ ...s, processName: `${folder.name} / ${f.name}` });
+            }
+          }
+        }
+      }
+    }
+  } else {
+    // Sem subpasta "Georreferenciados": aceita qualquer geo direto no processo.
+    for (const c of children) {
+      if (!c.isFolder && c.isGeo) {
+        results.push({ ...c, processName: "(raiz do processo)" });
+      }
+    }
+  }
+
+  results.sort(
+    (a, b) =>
+      a.processName.localeCompare(b.processName, "pt-BR") ||
+      a.name.localeCompare(b.name, "pt-BR"),
+  );
+  geoScanCache.set(cacheKey, results);
+  return results;
+}
+
 /** Baixa o conteúdo bruto de um arquivo pelo id do item. */
 export async function downloadItem(driveId: string, itemId: string): Promise<Buffer> {
   const token = await getAppToken();
