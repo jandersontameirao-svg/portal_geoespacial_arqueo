@@ -52,11 +52,14 @@ export async function validateMimeType(buffer: Buffer, expectedTypes: string[]):
  */
 export function extractBoundsFromGeoJSON(geojson: any): BoundingBox | null {
   try {
-    const features = geojson.type === "FeatureCollection" 
-      ? geojson 
+    const features = geojson.type === "FeatureCollection"
+      ? geojson
       : featureCollection([geojson]);
 
-    const [west, south, east, north] = bbox(features);
+    // recompute: true ignora um `bbox` pré-existente no GeoJSON (a lib `shapefile`
+    // deixa o bbox do cabeçalho do .shp em CRS NATIVO/UTM; após reprojetar as
+    // coordenadas, esse bbox fica obsoleto e precisa ser recalculado).
+    const [west, south, east, north] = bbox(features, { recompute: true } as any);
 
     return { north, south, east, west };
   } catch (error) {

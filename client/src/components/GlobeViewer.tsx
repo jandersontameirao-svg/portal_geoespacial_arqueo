@@ -63,7 +63,19 @@ import ExternalLayersChip from "./ExternalLayersChip";
 import {
   subscribeExternalLayers,
   getExternalLayers,
+  type ExternalLayerBounds,
 } from "@/lib/externalMapLayers";
+
+/** true se os bounds estão em lat/long válidos (descarta bounds em CRS projetado/UTM). */
+function isGeoBounds(b?: ExternalLayerBounds | null): b is ExternalLayerBounds {
+  return (
+    !!b &&
+    Math.abs(b.north) <= 90 &&
+    Math.abs(b.south) <= 90 &&
+    Math.abs(b.east) <= 180 &&
+    Math.abs(b.west) <= 180
+  );
+}
 import ConnectionWmsLayers from "./ConnectionWmsLayers";
 import IbgeLocalLayers from "./IbgeLocalLayers";
 import IphanSitesLayer from "./IphanSitesLayer";
@@ -137,7 +149,6 @@ function MapViewSync({
       Math.abs(map.getCenter().lng - center[1]) > 0.000001 ||
       map.getZoom() !== zoom
     ) {
-      console.warn("[MVS] setView ->", center, "zoom", zoom, "(era", map.getCenter(), map.getZoom(), ")");
       map.setView(center, zoom);
     }
   }, [map, center[0], center[1], zoom]);
@@ -254,7 +265,7 @@ export default function GlobeViewer({
     // (evita um setView global inicial que depois reverteria o enquadramento).
     const arr = getExternalLayers();
     const ext = arr[arr.length - 1];
-    return ext?.bounds ? 12 : Math.round(10 - initialPosition.altitude * 2);
+    return isGeoBounds(ext?.bounds) ? 12 : Math.round(10 - initialPosition.altitude * 2);
   });
   const [viewMode, setViewMode] = useState<"2d" | "3d">("2d");
   const [saveDialogOpen, setSaveDialogOpen] = useState(false);
@@ -268,15 +279,13 @@ export default function GlobeViewer({
     // Centra já na camada do Acervo pendente, se houver (ver nota em mapZoom).
     const arr = getExternalLayers();
     const ext = arr[arr.length - 1];
-    if (ext?.bounds) {
-      console.warn("[INIT] currentPosition da camada externa", ext.bounds);
+    if (isGeoBounds(ext?.bounds)) {
       return {
         latitude: (ext.bounds.north + ext.bounds.south) / 2,
         longitude: (ext.bounds.east + ext.bounds.west) / 2,
         altitude: 0.5,
       };
     }
-    console.warn("[INIT] currentPosition = initialPosition (sem camada externa)");
     return initialPosition;
   });
   const [isPanMode, setIsPanMode] = useState(true);
@@ -309,7 +318,7 @@ export default function GlobeViewer({
       }
       let bounds: L.LatLngBounds | null = null;
       const b = newestExternal.bounds;
-      if (b) bounds = L.latLngBounds([b.south, b.west], [b.north, b.east]);
+      if (isGeoBounds(b)) bounds = L.latLngBounds([b.south, b.west], [b.north, b.east]);
       if (!bounds || !bounds.isValid()) {
         try {
           const computed = L.geoJSON(newestExternal.geojson as any).getBounds();
