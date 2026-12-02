@@ -37,10 +37,18 @@ function publicIngestionResult(result: Awaited<ReturnType<typeof ingestRasterWit
 }
 
 export const rasterRouter = router({
-  ingestionAvailability: protectedProcedure.query(() => {
-    // Não expor `detail` (config do servidor) ao cliente.
-    const { available, mode, reason } = rasterIngestionAvailability();
-    return { available, mode, reason };
+  ingestionAvailability: protectedProcedure.query(({ ctx }) => {
+    // D14 — estado do pipeline raster/COG. O detalhe técnico (variáveis de
+    // ambiente a configurar) é revelado SOMENTE a administradores, para o dev
+    // saber exatamente o que provisionar na VPS; usuários veem apenas a razão.
+    const { available, mode, reason, detail } = rasterIngestionAvailability();
+    const isAdmin = ctx.user.role === "admin";
+    return {
+      available,
+      mode,
+      reason,
+      ...(isAdmin && detail ? { detail } : {}),
+    };
   }),
 
   ingestGeoTiff: protectedProcedure.input(z.object({

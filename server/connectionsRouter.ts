@@ -116,14 +116,17 @@ export const connectionsRouter = router({
       if (source.type !== "WMS" && source.type !== "ArcGIS REST") return [];
 
       let endpoint: URL;
-      try { endpoint = new URL(source.address); } catch { return []; }
-      if (!["http:", "https:"].includes(endpoint.protocol)) return [];
+      try { endpoint = new URL(source.address); } catch { throw new TRPCError({ code: "BAD_REQUEST", message: "Endereço da fonte inválido." }); }
+      if (!["http:", "https:"].includes(endpoint.protocol)) throw new TRPCError({ code: "BAD_REQUEST", message: "A fonte precisa usar HTTP ou HTTPS." });
 
+      // D13 — o erro de ORIGEM precisa ficar visível (TLS, DNS, 403, tempo
+      // limite): não silenciar como "sem camadas". Lista vazia fica reservada a
+      // uma fonte que respondeu mas realmente não publica subcamadas.
       try {
         if (source.type === "ArcGIS REST") {
           endpoint.searchParams.set("f", "json");
           const response = await fetch(endpoint, { signal: AbortSignal.timeout(15000), redirect: "error" });
-          if (!response.ok) return [];
+          if (!response.ok) throw new TRPCError({ code: "BAD_GATEWAY", message: `A origem respondeu ${response.status} ao listar as subcamadas.` });
           const body = await response.json();
           const layers: Array<{ id: unknown; name?: unknown }> = Array.isArray(body?.layers) ? body.layers : [];
           return layers
@@ -136,7 +139,7 @@ export const connectionsRouter = router({
         endpoint.searchParams.set("REQUEST", "GetCapabilities");
         endpoint.searchParams.set("VERSION", "1.3.0");
         const response = await fetch(endpoint, { signal: AbortSignal.timeout(15000), redirect: "error" });
-        if (!response.ok) return [];
+        if (!response.ok) throw new TRPCError({ code: "BAD_GATEWAY", message: `A origem respondeu ${response.status} ao obter o GetCapabilities.` });
         const xml = await response.text();
         const seen = new Set<string>();
         const result: Array<{ id: string; label: string }> = [];
@@ -150,8 +153,18 @@ export const connectionsRouter = router({
           result.push({ id, label: (match[2].trim() || id).slice(0, 180) });
         }
         return result;
-      } catch {
-        return [];
+      } catch (error) {
+        if (error instanceof TRPCError) throw error;
+        // Classifica a falha de origem sem desativar a validação TLS.
+        const cause = error instanceof Error ? error : new Error("desconhecido");
+        const text = `${cause.name} ${cause.message} ${(cause as { cause?: { code?: string } }).cause?.code ?? ""}`;
+        const reason = /cert|tls|ssl|self.?signed|altname/i.test(text) ? "falha de certificado TLS da origem (não desativar a validação)"
+          : /enotfound|eai_again|dns/i.test(text) ? "nome DNS da origem não resolvido"
+          : /abort|timeout|timed out/i.test(text) ? "tempo limite ao contatar a origem"
+          : /redirect/i.test(text) ? "a origem respondeu com redirecionamento não permitido"
+          : /econnrefused|econnreset|network|fetch failed/i.test(text) ? "não foi possível conectar à origem"
+          : "falha ao contatar a origem";
+        throw new TRPCError({ code: "BAD_GATEWAY", message: `Diagnóstico da origem: ${reason}.` });
       }
     }),
 
