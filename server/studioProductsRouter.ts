@@ -11,7 +11,7 @@ import { getDb, getLayersByProject } from "./db";
 import { studioProducts, studioBrands } from "../drizzle/schema";
 import { requireProjectAccess, requireProjectEditor } from "./projectAccess";
 import { isPromotableVectorLayer, vectorFeaturesFromLayer } from "./vectorLayerPromotion";
-import { renderPrancha, renderAtlas, prepareBaseImages, type RenderLayer } from "./studioPranchaService";
+import { renderPrancha, renderAtlas, renderCorridorAtlas, prepareBaseImages, type RenderLayer } from "./studioPranchaService";
 import { readPaper, readOrientation, readLayout, readScale, readStudioStyles } from "../shared/studioLayout";
 
 /** Camadas vetoriais do projeto com flags de geometria (área/linha/ponto). */
@@ -242,6 +242,53 @@ export const studioProductsRouter = router({
         return { filename: (input.title || "atlas").replace(/[^A-Za-z0-9_-]+/g, "_").slice(0, 80) + ".pdf", base64: pdf.toString("base64") };
       } catch (error) {
         throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Não foi possível montar o atlas." });
+      }
+    }),
+
+  // D11 — Atlas por corredor com foco na ADA: folhas seguem o eixo (diretriz
+  // linear), iniciando em 1:4500 (ajustável), com índice e sobreposição.
+  renderCorridorAtlas: protectedProcedure
+    .input(z.object({
+      projectId: z.number(),
+      layerIds: z.array(z.number()).min(1).max(60),
+      axisLayerId: z.number().int().optional(),
+      overlap: z.number().min(0).max(30),
+      grid: z.number().int().min(1000).max(50000),
+      title: z.string().trim().max(120).optional(),
+      paper: z.string().optional(),
+      orientation: z.string().optional(),
+      scale: z.number().int().optional(),
+      layout: z.unknown().optional(),
+      background: z.string().optional(),
+      styles: z.unknown().optional(),
+      marks: marksInput,
+    }))
+    .mutation(async ({ ctx, input }) => {
+      await requireProjectAccess(input.projectId, ctx.user);
+      const orientation = readOrientation(input.orientation);
+      const marks = await resolveMarks(input.marks);
+      const all = await getLayersByProject(input.projectId);
+      const chosen = input.layerIds
+        .map((id) => all.find((layer) => layer.id === id))
+        .filter((layer): layer is NonNullable<typeof layer> => !!layer && layer.layerType === "vector" && isPromotableVectorLayer(layer.layerData));
+      if (!chosen.length) throw new TRPCError({ code: "BAD_REQUEST", message: "Selecione ao menos uma camada vetorial do projeto." });
+      const renderLayers: RenderLayer[] = chosen.map((layer) => ({
+        id: layer.id, name: layer.name,
+        layerData: layer.layerData as { features: RenderLayer["layerData"]["features"] },
+        defaultStyle: layer.defaultStyle as RenderLayer["defaultStyle"],
+      }));
+      try {
+        const pdf = renderCorridorAtlas(renderLayers, input.overlap, input.grid, {
+          paper: readPaper(input.paper), orientation, title: input.title, marks,
+          layout: readLayout(input.layout, orientation),
+          scale: readScale(input.scale),
+          background: input.background,
+          styles: readStudioStyles(input.styles),
+          axisLayerId: input.axisLayerId,
+        });
+        return { filename: (input.title || "atlas-corredor").replace(/[^A-Za-z0-9_-]+/g, "_").slice(0, 80) + ".pdf", base64: pdf.toString("base64") };
+      } catch (error) {
+        throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Não foi possível montar o atlas por corredor." });
       }
     }),
 });

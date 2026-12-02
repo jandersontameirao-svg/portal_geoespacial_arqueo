@@ -123,6 +123,11 @@ export default function Estudio({ projectId: projectIdProp }: { projectId?: numb
     onSuccess: (result) => { if (result.format === "pdf") downloadPdf(result.base64, result.filename); },
     onError: (error) => toast.error(error.message),
   });
+  // D11 — atlas por corredor da ADA.
+  const exportCorridor = trpc.studioProducts.renderCorridorAtlas.useMutation({
+    onSuccess: (result) => downloadPdf(result.base64, result.filename),
+    onError: (error) => toast.error(error.message),
+  });
   const saveBrand = trpc.studioProducts.saveBrand.useMutation({
     onSuccess: (brand) => {
       void brandsQuery.refetch();
@@ -140,6 +145,11 @@ export default function Estudio({ projectId: projectIdProp }: { projectId?: numb
   const [columns, setColumns] = useState(2);
   const [rows, setRows] = useState(2);
   const [overlap, setOverlap] = useState(10);
+  // D11 — modo do atlas: retangular (grade) ou corredor (ao longo do eixo/ADA).
+  const [atlasMode, setAtlasMode] = useState<"retangular" | "corredor">("retangular");
+  const [axisLayerId, setAxisLayerId] = useState<number | undefined>(undefined);
+  const [corridorScale, setCorridorScale] = useState(4500);
+  const lineLayers = layers.filter((l) => l.line);
 
   // Prévia ao vivo (debounce) sempre que os parâmetros mudam.
   const paramsKey = useMemo(() => JSON.stringify([title, paper, orientation, grid, scale, background, layerIds, layout, styles, marks]), [title, paper, orientation, grid, scale, background, layerIds, layout, styles, marks]);
@@ -370,15 +380,52 @@ export default function Estudio({ projectId: projectIdProp }: { projectId?: numb
 
         <details className="rounded-lg border p-3 text-sm">
           <summary className="cursor-pointer font-medium">Atlas multipágina</summary>
-          <div className="mt-2 grid grid-cols-3 gap-2">
-            <div className="space-y-1"><Label htmlFor="atlas-cols">Colunas</Label><Input id="atlas-cols" type="number" min={1} max={8} value={columns} onChange={(e) => setColumns(Math.min(8, Math.max(1, Number(e.target.value) || 1)))} /></div>
-            <div className="space-y-1"><Label htmlFor="atlas-rows">Linhas</Label><Input id="atlas-rows" type="number" min={1} max={8} value={rows} onChange={(e) => setRows(Math.min(8, Math.max(1, Number(e.target.value) || 1)))} /></div>
-            <div className="space-y-1"><Label htmlFor="atlas-ov">Sobrep. %</Label><Input id="atlas-ov" type="number" min={0} max={30} value={overlap} onChange={(e) => setOverlap(Math.min(30, Math.max(0, Number(e.target.value) || 0)))} /></div>
+          <div className="mt-2 space-y-1">
+            <Label>Modo do atlas</Label>
+            <Select value={atlasMode} onValueChange={(v) => setAtlasMode(v as "retangular" | "corredor")}>
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="retangular">Retangular (grade de colunas × linhas)</SelectItem>
+                <SelectItem value="corredor">Corredor (ao longo do eixo / ADA)</SelectItem>
+              </SelectContent>
+            </Select>
           </div>
-          <Button size="sm" variant="outline" className="mt-2 w-full" disabled={exportAtlas.isPending || !layerIds.length || columns * rows > 24} onClick={() =>
-            exportAtlas.mutate({ projectId, layerIds, columns, rows, overlap, grid, title, paper, orientation, ...(scale ? { scale } : {}), background, layout, styles, marks })}>
-            {exportAtlas.isPending ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Download className="mr-1.5 h-4 w-4" />}Exportar atlas PDF ({columns * rows} folhas)</Button>
-          {columns * rows > 24 && <p className="mt-1 text-[11px] text-destructive">Máximo de 24 folhas.</p>}
+          {atlasMode === "retangular" ? (
+            <>
+              <div className="mt-2 grid grid-cols-3 gap-2">
+                <div className="space-y-1"><Label htmlFor="atlas-cols">Colunas</Label><Input id="atlas-cols" type="number" min={1} max={8} value={columns} onChange={(e) => setColumns(Math.min(8, Math.max(1, Number(e.target.value) || 1)))} /></div>
+                <div className="space-y-1"><Label htmlFor="atlas-rows">Linhas</Label><Input id="atlas-rows" type="number" min={1} max={8} value={rows} onChange={(e) => setRows(Math.min(8, Math.max(1, Number(e.target.value) || 1)))} /></div>
+                <div className="space-y-1"><Label htmlFor="atlas-ov">Sobrep. %</Label><Input id="atlas-ov" type="number" min={0} max={30} value={overlap} onChange={(e) => setOverlap(Math.min(30, Math.max(0, Number(e.target.value) || 0)))} /></div>
+              </div>
+              <Button size="sm" variant="outline" className="mt-2 w-full" disabled={exportAtlas.isPending || !layerIds.length || columns * rows > 24} onClick={() =>
+                exportAtlas.mutate({ projectId, layerIds, columns, rows, overlap, grid, title, paper, orientation, ...(scale ? { scale } : {}), background, layout, styles, marks })}>
+                {exportAtlas.isPending ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Download className="mr-1.5 h-4 w-4" />}Exportar atlas PDF ({columns * rows} folhas)</Button>
+              {columns * rows > 24 && <p className="mt-1 text-[11px] text-destructive">Máximo de 24 folhas.</p>}
+            </>
+          ) : (
+            <>
+              <div className="mt-2 space-y-1">
+                <Label htmlFor="atlas-axis">Eixo (diretriz linear / ADA)</Label>
+                <Select value={axisLayerId != null ? String(axisLayerId) : "__auto"} onValueChange={(v) => setAxisLayerId(v === "__auto" ? undefined : Number(v))}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__auto">Detectar automaticamente (linha mais longa)</SelectItem>
+                    {lineLayers.map((l) => <SelectItem key={l.id} value={String(l.id)}>{l.name}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+                {lineLayers.length === 0 && <p className="text-[11px] text-amber-700">Nenhuma camada de linhas neste projeto; o corredor precisa de um eixo.</p>}
+              </div>
+              <div className="mt-2 grid grid-cols-3 gap-2">
+                <div className="space-y-1"><Label htmlFor="corr-scale">Escala 1:</Label><Input id="corr-scale" type="number" min={1000} step={500} value={corridorScale} onChange={(e) => setCorridorScale(Math.max(1000, Number(e.target.value) || 4500))} /></div>
+                <div className="space-y-1"><Label htmlFor="corr-grid">Grade m</Label><Input id="corr-grid" type="number" min={1000} max={50000} step={1000} value={grid} onChange={(e) => setGrid(Number(e.target.value) || 25000)} /></div>
+                <div className="space-y-1"><Label htmlFor="corr-ov">Sobrep. %</Label><Input id="corr-ov" type="number" min={0} max={30} value={overlap} onChange={(e) => setOverlap(Math.min(30, Math.max(0, Number(e.target.value) || 0)))} /></div>
+              </div>
+              <Button size="sm" variant="outline" className="mt-2 w-full" disabled={exportCorridor.isPending || !layerIds.length} onClick={() =>
+                exportCorridor.mutate({ projectId, layerIds, ...(axisLayerId != null ? { axisLayerId } : {}), overlap, grid, title, paper, orientation, scale: corridorScale, background, layout, styles, marks })}>
+                {exportCorridor.isPending ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Download className="mr-1.5 h-4 w-4" />}Exportar atlas por corredor</Button>
+              <p className="mt-1 text-[11px] text-muted-foreground">Folhas A3 seguem o eixo, começando em 1:4500 (ajustável), com índice e sobreposição. A ADA é o foco; use a AII apenas como contexto.</p>
+            </>
+          )}
         </details>
       </aside>
 

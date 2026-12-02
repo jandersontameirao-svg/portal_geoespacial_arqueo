@@ -10,7 +10,7 @@ import { createRequire } from "node:module";
 import { existsSync, readFileSync } from "node:fs";
 import nodePath from "node:path";
 import proj4 from "proj4";
-import { defaultLayout, portraitLayout, paperSize, paperFactor, studioSymbolPoints, type Layout, type Orientation, type Paper, type StudioProductStyle, type StudioSymbol } from "../shared/studioLayout";
+import { defaultLayout, portraitLayout, paperSize, paperFactor, studioSymbolPoints, linearAtlasScale, type Layout, type Orientation, type Paper, type StudioProductStyle, type StudioSymbol } from "../shared/studioLayout";
 
 const require = createRequire(import.meta.url);
 // eslint-disable-next-line @typescript-eslint/no-var-requires
@@ -374,6 +374,98 @@ export function planSheets(layers: RenderLayer[], columns: number, rows: number,
     });
   }
   return sheets;
+}
+
+// ── Atlas por corredor (D11) ────────────────────────────────────────────────
+
+const isLineGeometry = (type: string) => type === "LineString" || type === "MultiLineString";
+
+/** Linhas do eixo (ADA/diretriz): camada designada ou, na ausência, a camada
+ *  linear de maior extensão entre as escolhidas. Evita IDs fixos. */
+function corridorAxisLines(layers: RenderLayer[], axisLayerId?: number): Point[][] {
+  const linesOf = (layer: RenderLayer): Point[][] =>
+    layer.layerData.features.flatMap((feature) => {
+      if (feature.geometry.type === "LineString") return [feature.geometry.coordinates as Point[]];
+      if (feature.geometry.type === "MultiLineString") return feature.geometry.coordinates as Point[][];
+      return [];
+    });
+  let chosen = axisLayerId != null ? layers.find((l) => l.id === axisLayerId) : undefined;
+  if (chosen && !chosen.layerData.features.some((f) => isLineGeometry(f.geometry.type))) {
+    throw new Error("A camada escolhida como eixo não contém linhas.");
+  }
+  if (!chosen) {
+    const lineLayers = layers.filter((l) => l.layerData.features.length && l.layerData.features.every((f) => isLineGeometry(f.geometry.type)));
+    const lengthOf = (layer: RenderLayer) => linesOf(layer).reduce((sum, line) => {
+      let d = 0; for (let i = 1; i < line.length; i++) d += Math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]);
+      return sum + d;
+    }, 0);
+    chosen = lineLayers.sort((a, b) => lengthOf(b) - lengthOf(a))[0];
+  }
+  if (!chosen) throw new Error("Selecione uma camada de diretriz linear (eixo) para o atlas por corredor.");
+  const lines = linesOf(chosen).filter((line) => line.length >= 2);
+  if (!lines.length) throw new Error("A camada do eixo não contém linhas utilizáveis.");
+  return lines;
+}
+
+/**
+ * Folhas ao longo do eixo projetado, por comprimento acumulado. Cada folha cobre
+ * um comprimento igual ao seu lado menor (folhas north-up; curvas ficam dentro do
+ * quadro). Escala inicial 1:4500 (linearAtlasScale), ajustável por options.scale.
+ */
+export function planCorridorSheets(layers: RenderLayer[], overlap: number, grid: number, options: RenderOptions & { axisLayerId?: number } = {}): Sheet[] {
+  if (!Number.isFinite(overlap) || overlap < 0 || overlap > 30 || !Number.isInteger(grid) || grid < 1000 || grid > 50000) {
+    throw new Error("Confira a sobreposição (0–30%) e a grade UTM (1–50 km).");
+  }
+  const { projection } = utmFor(layers);
+  const lines = corridorAxisLines(layers, options.axisLayerId);
+  const frame = (options.layout ?? (options.orientation === "portrait" ? portraitLayout : defaultLayout)).principal;
+  const factor = paperFactor(options.paper ?? "A2");
+  const scale = options.scale ?? linearAtlasScale;
+  const coverage = Math.min(frame.w, frame.h) * scale * factor / 1000; // metros no terreno por folha
+  if (!(coverage > 0)) throw new Error("Escala inválida para o corredor.");
+
+  const perLine = lines.map((line) => {
+    const points = line.map((p) => projection.forward(p) as Point);
+    const distances = [0];
+    for (let i = 1; i < points.length; i++) distances.push(distances[i - 1] + Math.hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1]));
+    const length = distances.at(-1) ?? 0;
+    if (!length) return [] as Sheet[];
+    const total = 1 + Math.ceil(Math.max(0, length - coverage) / (coverage * (1 - overlap / 100)));
+    return Array.from({ length: total }, (_, i): Sheet => {
+      const target = total === 1 ? length / 2 : coverage / 2 + i * (length - coverage) / (total - 1);
+      const end = Math.max(1, distances.findIndex((d) => d >= target));
+      const ratio = (target - distances[end - 1]) / Math.max(1e-9, distances[end] - distances[end - 1]);
+      const center = points[end - 1].map((value, k) => value + ratio * (points[end][k] - value)) as Point;
+      return { center, scale, grid };
+    });
+  });
+  const sheets = perLine.flat();
+  if (!sheets.length) throw new Error("O eixo precisa ter extensão maior que zero.");
+  if (sheets.length > 480) throw new Error("Aumente o denominador da escala para gerar até 480 folhas.");
+  return sheets.map((sheet, index) => ({ ...sheet, number: index + 1, total: sheets.length }));
+}
+
+/** PDF do atlas por corredor: mapa índice (com a sequência de folhas) + uma
+ *  folha de detalhe por trecho do eixo, seguindo a ADA. */
+export function renderCorridorAtlas(layers: RenderLayer[], overlap: number, grid: number, options: RenderOptions & { axisLayerId?: number } = {}): Buffer {
+  if (!layers.length) throw new Error("Ative ao menos uma camada do projeto.");
+  const sheets = planCorridorSheets(layers, overlap, grid, options);
+  const frame = (options.layout ?? (options.orientation === "portrait" ? portraitLayout : defaultLayout)).principal;
+  const factor = paperFactor(options.paper ?? "A2");
+  const west = Math.min(...sheets.map((s) => s.center[0])), east = Math.max(...sheets.map((s) => s.center[0]));
+  const south = Math.min(...sheets.map((s) => s.center[1])), north = Math.max(...sheets.map((s) => s.center[1]));
+  const detail = sheets[0].scale;
+  const indexScale = Math.max(1000, Math.ceil(Math.max((east - west) / (frame.w * factor) + detail / 1000, (north - south) / (frame.h * factor) + detail / 1000) * 1.12 / 25) * 25000);
+  const doc = new jsPDF({ orientation: options.orientation ?? "landscape", unit: "mm", format: paperSize(options.paper ?? "A2", options.orientation), compress: true, precision: 6 });
+  // Índice renumera as folhas de detalhe a partir de 1/N para a sequência.
+  const indexed = sheets.map((s, i) => ({ ...s, number: i + 1, total: sheets.length }));
+  const index: Sheet = { center: [(west + east) / 2, (north + south) / 2], scale: indexScale, number: 0, total: sheets.length, grid: grid };
+  renderPrancha(layers, true, { ...options, document: doc, sheet: index, index: indexed, title: (options.title || "Atlas por corredor") + " · mapa índice" });
+  for (const sheet of indexed) {
+    doc.addPage(paperSize(options.paper ?? "A2", options.orientation), options.orientation ?? "landscape");
+    renderPrancha(layers, true, { ...options, document: doc, sheet });
+  }
+  return Buffer.from(doc.output("arraybuffer"));
 }
 
 /** PDF do atlas: mapa índice + uma folha de detalhe por quadro. */
