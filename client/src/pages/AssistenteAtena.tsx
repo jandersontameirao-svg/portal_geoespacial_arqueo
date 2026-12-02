@@ -22,10 +22,14 @@ export default function AssistenteAtena() {
   const [seeded, setSeeded] = useState(false);
   const [input, setInput] = useState("");
   const [suggestion, setSuggestion] = useState<Suggestion | null>(null);
+  // D15 — escopo de projeto: quando definido, a Atena enxerga as camadas do
+  // projeto e pode listá-las/resolver pedidos; vazio = conversa geral.
+  const [projectId, setProjectId] = useState<number | undefined>(undefined);
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
   const status = trpc.atenaChat.status.useQuery(undefined, { enabled: isAuthenticated });
-  const history = trpc.atenaChat.history.useQuery(undefined, { enabled: isAuthenticated });
+  const projects = trpc.projects.list.useQuery(undefined, { enabled: isAuthenticated });
+  const history = trpc.atenaChat.history.useQuery({ projectId }, { enabled: isAuthenticated });
   const memories = trpc.atenaChat.memories.list.useQuery(undefined, { enabled: isAuthenticated });
 
   useEffect(() => {
@@ -34,6 +38,9 @@ export default function AssistenteAtena() {
       setSeeded(true);
     }
   }, [history.data, seeded]);
+
+  // Troca de projeto: recarrega o histórico do novo escopo.
+  useEffect(() => { setSeeded(false); setMessages([]); setSuggestion(null); }, [projectId]);
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
@@ -78,7 +85,7 @@ export default function AssistenteAtena() {
     setMessages((cur) => [...cur, { role: "user", content: text }]);
     setSuggestion(null);
     setInput("");
-    chat.mutate({ message: text });
+    chat.mutate({ message: text, projectId });
   };
 
   const runAction = () => {
@@ -120,6 +127,23 @@ export default function AssistenteAtena() {
           <p className="text-slate-600 dark:text-slate-400 mt-2">
             Converse sobre o sistema e os dados reais. A Atena aprende diretrizes e propõe ações — você confirma.
           </p>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <label htmlFor="atena-projeto" className="text-sm text-slate-600 dark:text-slate-400">Projeto em foco:</label>
+            <select
+              id="atena-projeto"
+              className="h-9 rounded-md border border-input bg-background px-3 text-sm"
+              value={projectId != null ? String(projectId) : ""}
+              onChange={(e) => setProjectId(e.target.value ? Number(e.target.value) : undefined)}
+            >
+              <option value="">Geral (sem projeto)</option>
+              {(projects.data ?? []).map((p) => (
+                <option key={p.id} value={p.id}>{p.name}</option>
+              ))}
+            </select>
+            <span className="text-xs text-slate-500">
+              {projectId ? "A Atena enxerga as camadas deste projeto (ex.: “listar camadas”)." : "Escolha um projeto para listar camadas e resolver pedidos geométricos."}
+            </span>
+          </div>
         </div>
 
         {notConfigured && (
