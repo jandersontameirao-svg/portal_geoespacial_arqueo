@@ -80,7 +80,7 @@ function OfficialLayer({ layer, projectBounds }: { layer: typeof LAYERS[number];
   );
 }
 
-export default function IbgeLocalLayers({ projectBounds }: { projectBounds?: string }) {
+export default function IbgeLocalLayers({ projectBounds, clearSignal }: { projectBounds?: string; clearSignal?: number }) {
   const map = useMap();
   const controlRef = useRef<HTMLDetailsElement>(null);
   const [enabled, setEnabled] = useState<Record<string, boolean>>({ municipios: true });
@@ -89,6 +89,12 @@ export default function IbgeLocalLayers({ projectBounds }: { projectBounds?: str
     const control = controlRef.current;
     if (control) { L.DomEvent.disableClickPropagation(control); L.DomEvent.disableScrollPropagation(control); }
   }, [map]);
+
+  // D03 — "Limpar mapa" desliga todas as camadas IBGE (contrato de limpeza).
+  // clearSignal começa em 0 (ou indefinido): só reage a incrementos posteriores.
+  useEffect(() => {
+    if (clearSignal) setEnabled({});
+  }, [clearSignal]);
 
   function closePanel() {
     const control = controlRef.current;

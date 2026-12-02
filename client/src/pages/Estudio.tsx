@@ -8,7 +8,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "sonner";
 import { Download, Loader2, Save } from "lucide-react";
-import { defaultLayout, portraitLayout, studioBackgrounds, type Layout, type Orientation, type Paper, type StudioBackground } from "@shared/studioLayout";
+import { defaultLayout, defaultStudioPaper, portraitLayout, studioBackgrounds, type Layout, type Orientation, type Paper, type StudioBackground } from "@shared/studioLayout";
 
 type Box = { x: number; y: number; w: number; h: number };
 type ElementId = keyof Layout;
@@ -26,7 +26,7 @@ export default function Estudio({ projectId: projectIdProp }: { projectId?: numb
   const studio = trpc.studioProducts.list.useQuery({ projectId }, { enabled: isAuthenticated && projectId > 0 });
 
   const [title, setTitle] = useState("Mapa de localização");
-  const [paper, setPaper] = useState<Paper>("A2");
+  const [paper, setPaper] = useState<Paper>(defaultStudioPaper);
   const [orientation, setOrientation] = useState<Orientation>("landscape");
   const [grid, setGrid] = useState(25000);
   const [background, setBackground] = useState<StudioBackground>("cartografico");
@@ -51,7 +51,9 @@ export default function Estudio({ projectId: projectIdProp }: { projectId?: numb
   function applyConfig(config: StudioConfig | undefined, key: string, fallbackTitle: string) {
     setProductKey(key);
     setTitle(config?.title ?? fallbackTitle);
-    setPaper(config?.paper ?? "A2");
+    // D07 — novo produto abre em A3 (padrão); produto salvo antigo sem papel
+    // mantém A2 para não alterar o formato de mapas já existentes.
+    setPaper(config?.paper ?? (config ? "A2" : defaultStudioPaper));
     setOrientation(config?.orientation ?? "landscape");
     setGrid(config?.grid ?? 25000);
     setBackground(config?.background ?? "cartografico");
