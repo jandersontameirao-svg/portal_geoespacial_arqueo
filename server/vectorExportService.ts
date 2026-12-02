@@ -28,7 +28,7 @@ export function isVectorExportFormat(value: string): value is VectorExportFormat
   return value === "geojson" || Object.hasOwn(FORMATS, value);
 }
 
-type FeatureCollectionLike = { features: Array<{ geometry?: { type?: string } | null }> };
+type FeatureCollectionLike = { type?: string; features: Array<{ geometry?: { type?: string } | null }> };
 
 export class VectorExportError extends Error {}
 
@@ -42,7 +42,8 @@ export async function exportVector(sourceName: string, vector: FeatureCollection
   const name = safeName(sourceName);
 
   if (format === "geojson") {
-    return { name: name + ".geojson", type: "application/geo+json", body: Buffer.from(JSON.stringify(vector)) };
+    const collection = { type: "FeatureCollection", ...vector };
+    return { name: name + ".geojson", type: "application/geo+json", body: Buffer.from(JSON.stringify(collection)) };
   }
 
   const spec = FORMATS[format];

@@ -5,7 +5,7 @@ import { trpc } from "@/lib/trpc";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "sonner";
 import { Download, Loader2, Save, Undo2, Redo2, ZoomIn, ZoomOut } from "lucide-react";
 import { defaultLayout, defaultStudioPaper, portraitLayout, studioBackgrounds, studioSymbols, type Layout, type Orientation, type Paper, type StudioBackground, type StudioProductStyle, type StudioSymbol } from "@shared/studioLayout";
@@ -16,6 +16,22 @@ const elementNames: Record<ElementId, string> = {
   principal: "Mapa principal", legenda: "Legenda", norte: "Norte", brasil: "Situação nacional", regional: "Situação regional",
 };
 const papers: Paper[] = ["A4", "A3", "A2", "A1", "A0"];
+
+// D05 — Biblioteca de modelos cartográficos por finalidade. Cada modelo apenas
+// predefine folha/fundo/escala e indica as camadas úteis; não inventa dados.
+type StudioModel = {
+  id: string; grupo: "Empreendimento" | "Meio físico" | "Arqueologia" | "Atlas";
+  nome: string; camadas: string; config: Partial<{ paper: Paper; orientation: Orientation; background: StudioBackground; grid: number; scale: number }>;
+};
+const STUDIO_MODELS: StudioModel[] = [
+  { id: "emp-localizacao", grupo: "Empreendimento", nome: "Localização do empreendimento", camadas: "ADA/eixo, AID, AII, limites", config: { paper: "A3", orientation: "landscape", background: "cartografico", grid: 25000 } },
+  { id: "emp-influencia", grupo: "Empreendimento", nome: "Áreas de influência (ADA/AID/AII)", camadas: "ADA, AID, AII, municípios", config: { paper: "A3", orientation: "landscape", background: "claro", grid: 25000 } },
+  { id: "fis-topografia", grupo: "Meio físico", nome: "Topografia / relevo", camadas: "curvas, hidrografia, ADA", config: { paper: "A3", orientation: "landscape", background: "esri-imagery", grid: 10000 } },
+  { id: "fis-hidrografia", grupo: "Meio físico", nome: "Hidrografia e bacias", camadas: "drenagem, bacias, ADA", config: { paper: "A3", orientation: "landscape", background: "claro", grid: 25000 } },
+  { id: "arq-sitios", grupo: "Arqueologia", nome: "Sítios e unidades de prospecção", camadas: "sítios, unidades, ADA", config: { paper: "A3", orientation: "landscape", background: "esri-light-gray", grid: 10000 } },
+  { id: "arq-malha", grupo: "Arqueologia", nome: "Malha de campo planejada", camadas: "malha de pontos, ADA/eixo", config: { paper: "A3", orientation: "landscape", background: "esri-imagery", grid: 5000 } },
+  { id: "atlas-corredor", grupo: "Atlas", nome: "Corredor da ADA (1:4500)", camadas: "eixo/ADA, AID", config: { paper: "A3", orientation: "landscape", background: "esri-imagery", grid: 5000, scale: 4500 } },
+];
 
 export default function Estudio({ projectId: projectIdProp }: { projectId?: number } = {}) {
   const { isAuthenticated, loading } = useAuth();
@@ -245,6 +261,30 @@ export default function Estudio({ projectId: projectIdProp }: { projectId?: numb
         <div>
           <h1 className="text-xl font-semibold">Estúdio Cartográfico</h1>
           <p className="text-xs text-muted-foreground">Monte a prancha e exporte em PDF.</p>
+        </div>
+        <div className="space-y-1 rounded-lg border bg-muted/30 p-2">
+          <Label className="text-xs">Modelos cartográficos</Label>
+          <Select value="" onValueChange={(id) => {
+            const model = STUDIO_MODELS.find((m) => m.id === id);
+            if (!model) return;
+            applyConfig({ title: model.nome, ...model.config }, "", model.nome);
+            setScale(model.config.scale ?? "");
+          }}>
+            <SelectTrigger><SelectValue placeholder="Começar a partir de um modelo…" /></SelectTrigger>
+            <SelectContent>
+              {(["Empreendimento", "Meio físico", "Arqueologia", "Atlas"] as const).map((grupo) => (
+                <SelectGroup key={grupo}>
+                  <SelectLabel>{grupo}</SelectLabel>
+                  {STUDIO_MODELS.filter((m) => m.grupo === grupo).map((m) => (
+                    <SelectItem key={m.id} value={m.id}>{m.nome}</SelectItem>
+                  ))}
+                </SelectGroup>
+              ))}
+            </SelectContent>
+          </Select>
+          <p className="text-[11px] text-muted-foreground">
+            O modelo predefine folha, fundo e escala e indica as camadas úteis; selecione as camadas do projeto abaixo. Não inventa relevo, sítios ou resultados.
+          </p>
         </div>
         <div className="space-y-1 rounded-lg border bg-muted/30 p-2">
           <Label className="text-xs">Biblioteca de pranchas</Label>

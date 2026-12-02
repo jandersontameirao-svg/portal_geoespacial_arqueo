@@ -47,17 +47,35 @@ export default function LayersPanel({ projectId }: LayersPanelProps) {
 
   // Limite do servidor por exportação (geometriesRouter: max 500 ids).
   const EXPORT_LIMIT = 500;
-  const exportGeometries = (format: "geojson" | "kml") => {
-    if (!geometries || geometries.length === 0) return;
-    const ids = geometries.slice(0, EXPORT_LIMIT).map((g) => g.id);
+  const geometryIdsToExport = () => {
+    if (!geometries || geometries.length === 0) return null;
     if (geometries.length > EXPORT_LIMIT) {
       toast.warning(
         `Exportando as primeiras ${EXPORT_LIMIT} de ${geometries.length} geometrias (limite por exportação).`
       );
     }
-    exportMutation.mutate({ geometryIds: ids, format });
+    return geometries.slice(0, EXPORT_LIMIT).map((g) => g.id);
   };
-  
+  const exportGeometries = (format: "geojson" | "kml") => {
+    const ids = geometryIdsToExport();
+    if (ids) exportMutation.mutate({ geometryIds: ids, format });
+  };
+  // D12 — formatos GIS alternativos (Shapefile ZIP, GPX) via vectorExportService.
+  const exportGeometriesFormat = (format: "shp" | "gpx") => {
+    const ids = geometryIdsToExport();
+    if (ids) exportFormatMutation.mutate({ geometryIds: ids, format });
+  };
+  const exportFormatMutation = trpc.geometries.exportFormats.useMutation({
+    onSuccess: (data) => {
+      const bytes = Uint8Array.from(atob(data.base64), (c) => c.charCodeAt(0));
+      const url = URL.createObjectURL(new Blob([bytes], { type: data.mimeType }));
+      const a = Object.assign(document.createElement("a"), { href: url, download: data.filename });
+      document.body.appendChild(a); a.click(); document.body.removeChild(a); URL.revokeObjectURL(url);
+      toast.success("Exportação concluída!");
+    },
+    onError: (error) => toast.error(error.message || "Erro ao exportar geometrias"),
+  });
+
   const exportMutation = trpc.geometries.export.useMutation({
     onSuccess: (data) => {
       const blob = new Blob([data.data], { type: mimeForFilename(data.filename) });
@@ -162,6 +180,16 @@ export default function LayersPanel({ projectId }: LayersPanelProps) {
                     >
                       <Download className="w-4 h-4 mr-1" />
                       KML
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={exportFormatMutation.isPending}
+                      onClick={() => exportGeometriesFormat("shp")}
+                      title="Exportar como Shapefile (ZIP). Requer GDAL no servidor."
+                    >
+                      <Download className="w-4 h-4 mr-1" />
+                      Shapefile
                     </Button>
                   </div>
                 )}
