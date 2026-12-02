@@ -60,6 +60,42 @@ export const studioSymbols = {
 } as const;
 export type StudioSymbol = keyof typeof studioSymbols;
 export type StudioVectorStyle = { color: string; widthMm?: number; sizeMm?: number; symbol?: StudioSymbol };
+
+// D09 — estilo do produto por camada: contorno e preenchimento independentes,
+// espessura em mm, e, para pontos, símbolo e tamanho. Todos os campos são
+// opcionais; ausentes, caem no estilo padrão da camada compartilhada.
+export type StudioProductStyle = {
+  color?: string;        // cor de traço (contorno de área, linha, borda de ponto)
+  fillColor?: string;    // cor de preenchimento de área/ponto (independente do traço)
+  fillOpacity?: number;  // 0–1
+  widthMm?: number;      // espessura do traço em mm
+  sizeMm?: number;       // tamanho do símbolo de ponto em mm
+  symbol?: StudioSymbol; // símbolo de ponto
+};
+const HEX = /^#[0-9a-fA-F]{6}$/;
+function readColor(value: unknown): string | undefined {
+  return typeof value === "string" && HEX.test(value) ? value : undefined;
+}
+/** Valida o mapa de estilos do produto (chaveado por id de camada). */
+export function readStudioStyles(value: unknown): Record<number, StudioProductStyle> | undefined {
+  if (value == null) return undefined;
+  if (typeof value !== "object") throw Error("Estilos do produto inválidos.");
+  const result: Record<number, StudioProductStyle> = {};
+  for (const [key, raw] of Object.entries(value as Record<string, unknown>)) {
+    const id = Number(key);
+    if (!Number.isInteger(id) || id <= 0 || !raw || typeof raw !== "object") continue;
+    const s = raw as Record<string, unknown>;
+    const style: StudioProductStyle = {};
+    const color = readColor(s.color); if (color) style.color = color;
+    const fillColor = readColor(s.fillColor); if (fillColor) style.fillColor = fillColor;
+    if (typeof s.fillOpacity === "number" && s.fillOpacity >= 0 && s.fillOpacity <= 1) style.fillOpacity = s.fillOpacity;
+    if (typeof s.widthMm === "number" && s.widthMm > 0 && s.widthMm <= 5) style.widthMm = s.widthMm;
+    if (typeof s.sizeMm === "number" && s.sizeMm > 0 && s.sizeMm <= 20) style.sizeMm = s.sizeMm;
+    if (typeof s.symbol === "string" && Object.hasOwn(studioSymbols, s.symbol)) style.symbol = s.symbol as StudioSymbol;
+    if (Object.keys(style).length) result[id] = style;
+  }
+  return Object.keys(result).length ? result : undefined;
+}
 export function studioSymbolPoints(symbol: StudioSymbol): [number, number][] {
   if (symbol === "cruz" || symbol === "xis") {
     const cross: [number, number][] = [[-.28, -1], [.28, -1], [.28, -.28], [1, -.28], [1, .28], [.28, .28],

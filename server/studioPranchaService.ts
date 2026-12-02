@@ -10,7 +10,7 @@ import { createRequire } from "node:module";
 import { existsSync, readFileSync } from "node:fs";
 import nodePath from "node:path";
 import proj4 from "proj4";
-import { defaultLayout, portraitLayout, paperSize, paperFactor, type Layout, type Orientation, type Paper } from "../shared/studioLayout";
+import { defaultLayout, portraitLayout, paperSize, paperFactor, studioSymbolPoints, type Layout, type Orientation, type Paper, type StudioProductStyle, type StudioSymbol } from "../shared/studioLayout";
 
 const require = createRequire(import.meta.url);
 // eslint-disable-next-line @typescript-eslint/no-var-requires
@@ -23,7 +23,7 @@ type Shape = { type: string; coordinates: any };
 type Feature = { geometry: Shape; properties?: Record<string, unknown> | null };
 export type RenderLayer = { id?: number; name: string; layerData: { features: Feature[] }; defaultStyle?: { color?: string; weight?: number; fillOpacity?: number } | null };
 export type Sheet = { center: Point; scale: number; number?: number; total?: number; grid?: number };
-export type RenderOptions = { paper?: Paper; orientation?: Orientation; title?: string; grid?: number; layout?: Layout; scale?: number; labels?: boolean; sheet?: Sheet; document?: any; index?: Sheet[]; background?: string; baseImages?: { principal?: string }; marks?: { empresaImage?: string; empresaName?: string; clienteImage?: string; clienteName?: string } };
+export type RenderOptions = { paper?: Paper; orientation?: Orientation; title?: string; grid?: number; layout?: Layout; scale?: number; labels?: boolean; sheet?: Sheet; document?: any; index?: Sheet[]; background?: string; baseImages?: { principal?: string }; styles?: Record<number, StudioProductStyle>; marks?: { empresaImage?: string; empresaName?: string; clienteImage?: string; clienteName?: string } };
 
 const xml = (s: string) => s.replace(/[<>&"]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;" }[c]!));
 
@@ -151,13 +151,20 @@ export function renderPrancha(layers: RenderLayer[], asPdf: boolean, options: Re
     draw();
     if (pdf) pdf.restoreGraphicsState(); else svg.push("</g>");
   };
-  const drawFeatures = (features: Feature[], project: (p: Point) => Point, stroke: string, fill = "none", width = .25, opacity = 1) => {
+  const drawFeatures = (features: Feature[], project: (p: Point) => Point, stroke: string, fill = "none", width = .25, opacity = 1,
+    point?: { symbol?: StudioSymbol; sizeMm?: number; fill?: string }) => {
+    const radius = Math.max(.3, (point?.sizeMm ?? 1.1) / 2);
+    const pointFill = point?.fill ?? stroke;
     for (const feature of features) for (const part of paths(feature.geometry)) {
       const projected = part.rings.map((ring) => ring.map(project));
       if (!part.closed && projected[0].length === 1) {
         const [x, y] = projected[0][0];
-        if (pdf) pdf.setFillColor(stroke).circle(x * factor, y * factor, .55 * factor, "F");
-        else svg.push(`<circle cx="${x}" cy="${y}" r="0.55" fill="${stroke}"/>`);
+        if (point?.symbol) {
+          // Símbolo geométrico escalado (D09): preenchido com contorno fino.
+          const ring = studioSymbolPoints(point.symbol).map(([px, py]) => [x + px * radius, y + py * radius] as Point);
+          path([ring], true, stroke, pointFill, Math.max(.12, width * .6), 1);
+        } else if (pdf) pdf.setFillColor(pointFill).circle(x * factor, y * factor, radius * factor, "F");
+        else svg.push(`<circle cx="${x}" cy="${y}" r="${radius}" fill="${pointFill}"/>`);
       } else if (projected[0].length > 1) {
         path(projected, part.closed, stroke, part.closed ? fill : "none", width, part.closed ? opacity : 1);
       }
@@ -174,6 +181,21 @@ export function renderPrancha(layers: RenderLayer[], asPdf: boolean, options: Re
     if (!style?.color || style.fillOpacity === 0) return "none";
     const opacity = style.fillOpacity ?? .18;
     return "#" + [1, 3, 5].map((i) => Math.round(255 * (1 - opacity) + parseInt(style.color!.slice(i, i + 2), 16) * opacity).toString(16).padStart(2, "0")).join("");
+  };
+
+  // D09 — estilo efetivo do produto por camada: override do estilo compartilhado,
+  // mantendo compatibilidade (campos ausentes caem no defaultStyle da camada).
+  const resolveStyle = (layer: RenderLayer) => {
+    const product = (layer.id != null ? options.styles?.[layer.id] : undefined) ?? {};
+    const stroke = product.color ?? layer.defaultStyle?.color ?? "#1d4ed8";
+    const width = product.widthMm ?? (layer.defaultStyle?.weight ? layer.defaultStyle.weight * .16 : .32);
+    // Preenchimento: cor independente do contorno quando informada; senão, o
+    // preenchimento derivado do estilo compartilhado (mistura com branco).
+    const fill = product.fillColor ?? layerFill(layer);
+    const opacity = product.fillColor != null
+      ? (product.fillOpacity ?? .3)
+      : (product.fillOpacity ?? layer.defaultStyle?.fillOpacity ?? 1);
+    return { stroke, width, fill, opacity, symbol: product.symbol, sizeMm: product.sizeMm, pointFill: product.fillColor };
   };
 
   // Moldura e cabeçalho
@@ -194,8 +216,9 @@ export function renderPrancha(layers: RenderLayer[], asPdf: boolean, options: Re
   clip(frame.x, frame.y, frame.w, frame.h, () => {
     if (options.baseImages?.principal) baseImage(options.baseImages.principal, frame.x, frame.y, frame.w, frame.h);
     for (const layer of layers) {
-      drawFeatures(layer.layerData.features, main, layer.defaultStyle?.color ?? "#1d4ed8", layerFill(layer),
-        layer.defaultStyle?.weight ? layer.defaultStyle.weight * .16 : .32, layer.defaultStyle?.fillOpacity ?? 1);
+      const s = resolveStyle(layer);
+      drawFeatures(layer.layerData.features, main, s.stroke, s.fill, s.width, s.opacity,
+        { symbol: s.symbol, sizeMm: s.sizeMm, fill: s.pointFill });
     }
   });
 
@@ -266,15 +289,25 @@ export function renderPrancha(layers: RenderLayer[], asPdf: boolean, options: Re
   label(lx, legend.y + rowHeight * .75, "Legenda", Math.min(4, rowHeight * .65, legend.w / 12), true);
   layers.slice().reverse().forEach((layer, i) => {
     const name = layer.name.replace(/\.geojson$/i, ""), y = legend.y + (i + 1.75) * rowHeight;
-    const color = layer.defaultStyle?.color ?? ink;
-    if (layer.layerData.features.every((f) => /Point$/.test(f.geometry.type))) {
-      if (pdf) pdf.setFillColor(color).circle((lx + symbol / 2) * factor, (y - rowHeight * .22) * factor, Math.min(.8, rowHeight * .15) * factor, "F");
-      else svg.push(`<circle cx="${lx + symbol / 2}" cy="${y - rowHeight * .22}" r="${Math.min(.8, rowHeight * .15)}" fill="${color}"/>`);
-    } else if (layer.layerData.features.every((f) => /LineString$/.test(f.geometry.type))) {
-      line(lx, y - 1, lx + symbol, y - 1, color, .6);
+    const s = resolveStyle(layer);
+    // Classificação por predominância: evita amostra retangular para uma camada
+    // essencialmente de linhas/pontos (revisão de simbologia pedida no relatório).
+    const types = layer.layerData.features.map((f) => f.geometry.type);
+    const hasPolygon = types.some((t) => /Polygon$/.test(t));
+    const allPoint = types.length > 0 && types.every((t) => /Point$/.test(t));
+    const allLine = types.length > 0 && types.every((t) => /LineString$/.test(t));
+    if (allPoint) {
+      const cx = lx + symbol / 2, cy = y - rowHeight * .22, r = Math.min(.9, rowHeight * .17);
+      if (s.symbol) {
+        const ring = studioSymbolPoints(s.symbol).map(([px, py]) => [cx + px * r, cy + py * r] as Point);
+        path([ring], true, s.stroke, s.pointFill ?? s.stroke, .12, 1);
+      } else if (pdf) pdf.setFillColor(s.pointFill ?? s.stroke).circle(cx * factor, cy * factor, r * factor, "F");
+      else svg.push(`<circle cx="${cx}" cy="${cy}" r="${r}" fill="${s.pointFill ?? s.stroke}"/>`);
+    } else if (allLine || !hasPolygon) {
+      line(lx, y - 1, lx + symbol, y - 1, s.stroke, Math.max(.3, s.width * 2));
     } else {
       const top = y - rowHeight * .35, bottom = top + rowHeight * .38;
-      path([[[lx, top], [lx + symbol, top], [lx + symbol, bottom], [lx, bottom]]], true, color, layerFill(layer), .24);
+      path([[[lx, top], [lx + symbol, top], [lx + symbol, bottom], [lx, bottom]]], true, s.stroke, s.fill, .24, s.opacity);
     }
     label(lx + symbol + legend.w * .03, y, name, Math.min(3.5, rowHeight * .65, legend.w * .84 / (name.length * .62)));
   });

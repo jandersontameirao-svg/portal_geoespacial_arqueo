@@ -8,7 +8,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "sonner";
 import { Download, Loader2, Save, Undo2, Redo2, ZoomIn, ZoomOut } from "lucide-react";
-import { defaultLayout, defaultStudioPaper, portraitLayout, studioBackgrounds, type Layout, type Orientation, type Paper, type StudioBackground } from "@shared/studioLayout";
+import { defaultLayout, defaultStudioPaper, portraitLayout, studioBackgrounds, studioSymbols, type Layout, type Orientation, type Paper, type StudioBackground, type StudioProductStyle, type StudioSymbol } from "@shared/studioLayout";
 
 type Box = { x: number; y: number; w: number; h: number };
 type ElementId = keyof Layout;
@@ -35,6 +35,10 @@ export default function Estudio({ projectId: projectIdProp }: { projectId?: numb
   const [layerIds, setLayerIds] = useState<number[]>([]);
   const [layout, setLayout] = useState<Layout>(defaultLayout);
   const [marks, setMarks] = useState<{ empresa?: number; cliente?: number }>({});
+  // D09 — estilo do produto por camada (contorno/preenchimento/espessura/símbolo).
+  const [styles, setStyles] = useState<Record<number, StudioProductStyle>>({});
+  const setLayerStyle = (id: number, patch: Partial<StudioProductStyle>) =>
+    setStyles((current) => ({ ...current, [id]: { ...current[id], ...patch } }));
   const [productKey, setProductKey] = useState("");
   // D06 — histórico de edição (desfazer/refazer), elemento selecionado (mover por
   // teclado) e zoom da folha (apenas visual, não altera a escala cartográfica).
@@ -55,7 +59,7 @@ export default function Estudio({ projectId: projectIdProp }: { projectId?: numb
   const products = studio.data?.products ?? [];
 
   // Carrega um produto (prancha) da biblioteca no editor, ou prepara um novo.
-  type StudioConfig = Partial<{ title: string; paper: Paper; orientation: Orientation; grid: number; scale: number; background: StudioBackground; layerIds: number[]; layout: Layout; marks: { empresa?: number; cliente?: number } }>;
+  type StudioConfig = Partial<{ title: string; paper: Paper; orientation: Orientation; grid: number; scale: number; background: StudioBackground; layerIds: number[]; layout: Layout; styles: Record<number, StudioProductStyle>; marks: { empresa?: number; cliente?: number } }>;
   function applyConfig(config: StudioConfig | undefined, key: string, fallbackTitle: string) {
     setProductKey(key);
     setTitle(config?.title ?? fallbackTitle);
@@ -69,6 +73,7 @@ export default function Estudio({ projectId: projectIdProp }: { projectId?: numb
     setLayerIds(Array.isArray(config?.layerIds) ? config!.layerIds! : []);
     setLayout(config?.layout ?? defaultLayout);
     setMarks(config?.marks ?? {});
+    setStyles((config?.styles as Record<number, StudioProductStyle>) ?? {});
     setHistory([]);
     setFuture([]);
     setSelected(null);
@@ -102,7 +107,7 @@ export default function Estudio({ projectId: projectIdProp }: { projectId?: numb
     onSuccess: () => { void studio.refetch(); openProduct(undefined); toast.success("Produto removido"); },
     onError: (error) => toast.error(error.message),
   });
-  const currentConfig = () => ({ title, paper, orientation, grid, ...(scale ? { scale } : {}), background, layerIds, layout, marks });
+  const currentConfig = () => ({ title, paper, orientation, grid, ...(scale ? { scale } : {}), background, layerIds, layout, styles, marks });
   const newKey = () => `prancha-${Date.now().toString(36)}`;
   const downloadPdf = (base64: string, filename: string) => {
     const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
@@ -137,11 +142,11 @@ export default function Estudio({ projectId: projectIdProp }: { projectId?: numb
   const [overlap, setOverlap] = useState(10);
 
   // Prévia ao vivo (debounce) sempre que os parâmetros mudam.
-  const paramsKey = useMemo(() => JSON.stringify([title, paper, orientation, grid, scale, background, layerIds, layout, marks]), [title, paper, orientation, grid, scale, background, layerIds, layout, marks]);
+  const paramsKey = useMemo(() => JSON.stringify([title, paper, orientation, grid, scale, background, layerIds, layout, styles, marks]), [title, paper, orientation, grid, scale, background, layerIds, layout, styles, marks]);
   useEffect(() => {
     if (!projectId || !layerIds.length) { setSvg(""); return; }
     const timer = window.setTimeout(() => {
-      render.mutate({ projectId, layerIds, format: "svg", title, paper, orientation, grid, ...(scale ? { scale } : {}), background, layout, marks });
+      render.mutate({ projectId, layerIds, format: "svg", title, paper, orientation, grid, ...(scale ? { scale } : {}), background, layout, styles, marks });
     }, 350);
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -303,13 +308,62 @@ export default function Estudio({ projectId: projectIdProp }: { projectId?: numb
             </label>
           ))}
         </div>
+        {/* D09 — simbologia do produto por camada: contorno e preenchimento
+            independentes, espessura em mm, símbolo e tamanho para pontos. */}
+        {layerIds.length > 0 && (
+          <details className="rounded-lg border p-3 text-sm">
+            <summary className="cursor-pointer font-medium">Simbologia por camada</summary>
+            <div className="mt-2 space-y-3">
+              {layers.filter((l) => layerIds.includes(l.id)).map((layer) => {
+                const st = styles[layer.id] ?? {};
+                return (
+                  <div key={layer.id} className="space-y-1.5 rounded-md border p-2">
+                    <p className="truncate text-xs font-medium" title={layer.name}>{layer.name}</p>
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs">
+                      <label className="flex items-center gap-1">Traço
+                        <input type="color" aria-label={`Cor do traço de ${layer.name}`} value={st.color ?? layer.color ?? "#1d4ed8"}
+                          onChange={(e) => setLayerStyle(layer.id, { color: e.target.value })} /></label>
+                      {layer.area && (
+                        <>
+                          <label className="flex items-center gap-1">Preench.
+                            <input type="color" aria-label={`Cor de preenchimento de ${layer.name}`} value={st.fillColor ?? st.color ?? layer.color ?? "#1d4ed8"}
+                              onChange={(e) => setLayerStyle(layer.id, { fillColor: e.target.value })} /></label>
+                          <label className="flex items-center gap-1">Opac.
+                            <input type="range" min={0} max={1} step={0.05} className="w-16" aria-label={`Opacidade de ${layer.name}`}
+                              value={st.fillOpacity ?? 0.3} onChange={(e) => setLayerStyle(layer.id, { fillOpacity: Number(e.target.value) })} /></label>
+                        </>
+                      )}
+                      {(layer.area || layer.line) && (
+                        <label className="flex items-center gap-1">Espessura mm
+                          <Input type="number" min={0.1} max={5} step={0.1} className="h-7 w-16" aria-label={`Espessura de ${layer.name}`}
+                            value={st.widthMm ?? ""} placeholder="auto" onChange={(e) => { const v = Number(e.target.value); setLayerStyle(layer.id, { widthMm: Number.isFinite(v) && v > 0 ? v : undefined }); }} /></label>
+                      )}
+                      {layer.point && (
+                        <>
+                          <label className="flex items-center gap-1">Símbolo
+                            <select className="h-7 rounded-md border bg-background px-1" aria-label={`Símbolo de ${layer.name}`}
+                              value={st.symbol ?? "circulo"} onChange={(e) => setLayerStyle(layer.id, { symbol: e.target.value as StudioSymbol })}>
+                              {(Object.entries(studioSymbols) as [StudioSymbol, string][]).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+                            </select></label>
+                          <label className="flex items-center gap-1">Tam. mm
+                            <Input type="number" min={0.5} max={20} step={0.5} className="h-7 w-16" aria-label={`Tamanho do símbolo de ${layer.name}`}
+                              value={st.sizeMm ?? ""} placeholder="auto" onChange={(e) => { const v = Number(e.target.value); setLayerStyle(layer.id, { sizeMm: Number.isFinite(v) && v > 0 ? v : undefined }); }} /></label>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </details>
+        )}
         <div className="flex flex-wrap gap-2">
           <Button size="sm" disabled={save.isPending || !layerIds.length} onClick={() => save.mutate({
             projectId, productKey: productKey || newKey(), title,
             config: currentConfig(),
           })}>{save.isPending ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Save className="mr-1.5 h-4 w-4" />}Salvar</Button>
           <Button size="sm" variant="outline" disabled={exportPdf.isPending || !layerIds.length} onClick={() =>
-            exportPdf.mutate({ projectId, layerIds, format: "pdf", title, paper, orientation, grid, ...(scale ? { scale } : {}), background, layout, marks })}>
+            exportPdf.mutate({ projectId, layerIds, format: "pdf", title, paper, orientation, grid, ...(scale ? { scale } : {}), background, layout, styles, marks })}>
             {exportPdf.isPending ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Download className="mr-1.5 h-4 w-4" />}Exportar PDF</Button>
         </div>
         <p className="text-[11px] text-muted-foreground">Arraste os elementos pelo nome; puxe o canto para redimensionar.</p>
@@ -322,7 +376,7 @@ export default function Estudio({ projectId: projectIdProp }: { projectId?: numb
             <div className="space-y-1"><Label htmlFor="atlas-ov">Sobrep. %</Label><Input id="atlas-ov" type="number" min={0} max={30} value={overlap} onChange={(e) => setOverlap(Math.min(30, Math.max(0, Number(e.target.value) || 0)))} /></div>
           </div>
           <Button size="sm" variant="outline" className="mt-2 w-full" disabled={exportAtlas.isPending || !layerIds.length || columns * rows > 24} onClick={() =>
-            exportAtlas.mutate({ projectId, layerIds, columns, rows, overlap, grid, title, paper, orientation, ...(scale ? { scale } : {}), background, layout, marks })}>
+            exportAtlas.mutate({ projectId, layerIds, columns, rows, overlap, grid, title, paper, orientation, ...(scale ? { scale } : {}), background, layout, styles, marks })}>
             {exportAtlas.isPending ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Download className="mr-1.5 h-4 w-4" />}Exportar atlas PDF ({columns * rows} folhas)</Button>
           {columns * rows > 24 && <p className="mt-1 text-[11px] text-destructive">Máximo de 24 folhas.</p>}
         </details>
