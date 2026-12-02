@@ -207,6 +207,9 @@ export const studioProductsRouter = router({
       title: z.string().trim().max(120).optional(),
       paper: z.string().optional(),
       orientation: z.string().optional(),
+      scale: z.number().int().optional(),
+      layout: z.unknown().optional(),
+      background: z.string().optional(),
       marks: marksInput,
     }))
     .mutation(async ({ ctx, input }) => {
@@ -224,8 +227,13 @@ export const studioProductsRouter = router({
         defaultStyle: layer.defaultStyle as RenderLayer["defaultStyle"],
       }));
       try {
+        // D10 — repassa layout, escala e fundo ao atlas, como no render individual,
+        // para que as posições dos elementos e a escala escolhida não se percam.
         const pdf = renderAtlas(renderLayers, input.columns, input.rows, input.overlap, input.grid, {
           paper: readPaper(input.paper), orientation, title: input.title, marks,
+          layout: readLayout(input.layout, orientation),
+          scale: readScale(input.scale),
+          background: input.background,
         });
         return { filename: (input.title || "atlas").replace(/[^A-Za-z0-9_-]+/g, "_").slice(0, 80) + ".pdf", base64: pdf.toString("base64") };
       } catch (error) {

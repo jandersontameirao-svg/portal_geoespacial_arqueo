@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "sonner";
-import { Download, Loader2, Save } from "lucide-react";
+import { Download, Loader2, Save, Undo2, Redo2, ZoomIn, ZoomOut } from "lucide-react";
 import { defaultLayout, defaultStudioPaper, portraitLayout, studioBackgrounds, type Layout, type Orientation, type Paper, type StudioBackground } from "@shared/studioLayout";
 
 type Box = { x: number; y: number; w: number; h: number };
@@ -29,11 +29,19 @@ export default function Estudio({ projectId: projectIdProp }: { projectId?: numb
   const [paper, setPaper] = useState<Paper>(defaultStudioPaper);
   const [orientation, setOrientation] = useState<Orientation>("landscape");
   const [grid, setGrid] = useState(25000);
+  // D07 — escala principal explícita e ajustável; "" = automática (backend decide).
+  const [scale, setScale] = useState<number | "">("");
   const [background, setBackground] = useState<StudioBackground>("cartografico");
   const [layerIds, setLayerIds] = useState<number[]>([]);
   const [layout, setLayout] = useState<Layout>(defaultLayout);
   const [marks, setMarks] = useState<{ empresa?: number; cliente?: number }>({});
   const [productKey, setProductKey] = useState("");
+  // D06 — histórico de edição (desfazer/refazer), elemento selecionado (mover por
+  // teclado) e zoom da folha (apenas visual, não altera a escala cartográfica).
+  const [history, setHistory] = useState<Layout[]>([]);
+  const [future, setFuture] = useState<Layout[]>([]);
+  const [selected, setSelected] = useState<ElementId | null>(null);
+  const [sheetZoom, setSheetZoom] = useState(1);
   const brandsQuery = trpc.studioProducts.brands.useQuery(undefined, { enabled: isAuthenticated });
   const brands = brandsQuery.data ?? [];
   const [svg, setSvg] = useState("");
@@ -47,7 +55,7 @@ export default function Estudio({ projectId: projectIdProp }: { projectId?: numb
   const products = studio.data?.products ?? [];
 
   // Carrega um produto (prancha) da biblioteca no editor, ou prepara um novo.
-  type StudioConfig = Partial<{ title: string; paper: Paper; orientation: Orientation; grid: number; background: StudioBackground; layerIds: number[]; layout: Layout; marks: { empresa?: number; cliente?: number } }>;
+  type StudioConfig = Partial<{ title: string; paper: Paper; orientation: Orientation; grid: number; scale: number; background: StudioBackground; layerIds: number[]; layout: Layout; marks: { empresa?: number; cliente?: number } }>;
   function applyConfig(config: StudioConfig | undefined, key: string, fallbackTitle: string) {
     setProductKey(key);
     setTitle(config?.title ?? fallbackTitle);
@@ -56,10 +64,14 @@ export default function Estudio({ projectId: projectIdProp }: { projectId?: numb
     setPaper(config?.paper ?? (config ? "A2" : defaultStudioPaper));
     setOrientation(config?.orientation ?? "landscape");
     setGrid(config?.grid ?? 25000);
+    setScale(typeof config?.scale === "number" ? config.scale : "");
     setBackground(config?.background ?? "cartografico");
     setLayerIds(Array.isArray(config?.layerIds) ? config!.layerIds! : []);
     setLayout(config?.layout ?? defaultLayout);
     setMarks(config?.marks ?? {});
+    setHistory([]);
+    setFuture([]);
+    setSelected(null);
   }
   function openProduct(product?: { productKey: string; title: string; config: unknown }) {
     if (product) applyConfig(product.config as StudioConfig, product.productKey, product.title);
@@ -90,7 +102,7 @@ export default function Estudio({ projectId: projectIdProp }: { projectId?: numb
     onSuccess: () => { void studio.refetch(); openProduct(undefined); toast.success("Produto removido"); },
     onError: (error) => toast.error(error.message),
   });
-  const currentConfig = () => ({ title, paper, orientation, grid, background, layerIds, layout, marks });
+  const currentConfig = () => ({ title, paper, orientation, grid, ...(scale ? { scale } : {}), background, layerIds, layout, marks });
   const newKey = () => `prancha-${Date.now().toString(36)}`;
   const downloadPdf = (base64: string, filename: string) => {
     const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
@@ -125,11 +137,11 @@ export default function Estudio({ projectId: projectIdProp }: { projectId?: numb
   const [overlap, setOverlap] = useState(10);
 
   // Prévia ao vivo (debounce) sempre que os parâmetros mudam.
-  const paramsKey = useMemo(() => JSON.stringify([title, paper, orientation, grid, background, layerIds, layout, marks]), [title, paper, orientation, grid, background, layerIds, layout, marks]);
+  const paramsKey = useMemo(() => JSON.stringify([title, paper, orientation, grid, scale, background, layerIds, layout, marks]), [title, paper, orientation, grid, scale, background, layerIds, layout, marks]);
   useEffect(() => {
     if (!projectId || !layerIds.length) { setSvg(""); return; }
     const timer = window.setTimeout(() => {
-      render.mutate({ projectId, layerIds, format: "svg", title, paper, orientation, grid, background, layout, marks });
+      render.mutate({ projectId, layerIds, format: "svg", title, paper, orientation, grid, ...(scale ? { scale } : {}), background, layout, marks });
     }, 350);
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -151,9 +163,43 @@ export default function Estudio({ projectId: projectIdProp }: { projectId?: numb
       : { x: clamp(x + dx, 0, pageW - w), y: clamp(y + dy, 0, pageH - h), w, h };
     setMoving({ id: active.id, box });
   }
+  // D06 — aplica uma mudança de layout registrando o estado anterior no histórico.
+  function commitLayout(next: Layout) {
+    setHistory((past) => [...past.slice(-49), layout]);
+    setFuture([]);
+    setLayout(next);
+  }
+  function undo() {
+    setHistory((past) => {
+      if (!past.length) return past;
+      setFuture((next) => [layout, ...next.slice(0, 49)]);
+      setLayout(past[past.length - 1]);
+      return past.slice(0, -1);
+    });
+  }
+  function redo() {
+    setFuture((next) => {
+      if (!next.length) return next;
+      setHistory((past) => [...past.slice(-49), layout]);
+      setLayout(next[0]);
+      return next.slice(1);
+    });
+  }
+  function nudge(id: ElementId, dx: number, dy: number) {
+    const box = layout[id];
+    const next = {
+      ...layout,
+      [id]: {
+        ...box,
+        x: Math.min(pageW - box.w, Math.max(0, box.x + dx)),
+        y: Math.min(pageH - box.h, Math.max(0, box.y + dy)),
+      },
+    };
+    commitLayout(next);
+  }
   function finish() {
     drag.current = null;
-    if (moving) setLayout((current) => ({ ...current, [moving.id]: moving.box }));
+    if (moving) commitLayout({ ...layout, [moving.id]: moving.box });
     setMoving(undefined);
   }
 
@@ -209,11 +255,17 @@ export default function Estudio({ projectId: projectIdProp }: { projectId?: numb
             <Select value={paper} onValueChange={(v) => setPaper(v as Paper)}><SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>{papers.map((p) => <SelectItem key={p} value={p}>{p}</SelectItem>)}</SelectContent></Select></div>
           <div className="space-y-1"><Label>Orientação</Label>
-            <Select value={orientation} onValueChange={(v) => { setOrientation(v as Orientation); setLayout(v === "portrait" ? portraitLayout : defaultLayout); }}><SelectTrigger><SelectValue /></SelectTrigger>
+            <Select value={orientation} onValueChange={(v) => { setOrientation(v as Orientation); commitLayout(v === "portrait" ? portraitLayout : defaultLayout); }}><SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent><SelectItem value="landscape">Paisagem</SelectItem><SelectItem value="portrait">Retrato</SelectItem></SelectContent></Select></div>
         </div>
-        <div className="space-y-1"><Label htmlFor="studio-grid">Grade UTM (m)</Label>
-          <Input id="studio-grid" className={field} type="number" min={1000} max={50000} step={1000} value={grid} onChange={(e) => setGrid(Number(e.target.value) || 25000)} /></div>
+        <div className="grid grid-cols-2 gap-2">
+          <div className="space-y-1"><Label htmlFor="studio-grid">Grade UTM (m)</Label>
+            <Input id="studio-grid" className={field} type="number" min={1000} max={50000} step={1000} value={grid} onChange={(e) => setGrid(Number(e.target.value) || 25000)} /></div>
+          <div className="space-y-1"><Label htmlFor="studio-scale">Escala 1:</Label>
+            <Input id="studio-scale" className={field} type="number" min={1000} step={1000} placeholder="automática"
+              value={scale} onChange={(e) => { const v = Number(e.target.value); setScale(Number.isFinite(v) && v >= 1000 ? Math.round(v) : ""); }} /></div>
+        </div>
+        <p className="text-[11px] text-muted-foreground">Escala vazia = enquadramento automático. Imprima a 100%; "Ajustar à página" altera a escala.</p>
         <div className="space-y-1"><Label>Fundo do mapa</Label>
           <Select value={background} onValueChange={(v) => setBackground(v as StudioBackground)}><SelectTrigger><SelectValue /></SelectTrigger>
             <SelectContent>{(Object.entries(studioBackgrounds) as [StudioBackground, string][]).map(([id, name]) => <SelectItem key={id} value={id}>{name}</SelectItem>)}</SelectContent></Select></div>
@@ -257,7 +309,7 @@ export default function Estudio({ projectId: projectIdProp }: { projectId?: numb
             config: currentConfig(),
           })}>{save.isPending ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Save className="mr-1.5 h-4 w-4" />}Salvar</Button>
           <Button size="sm" variant="outline" disabled={exportPdf.isPending || !layerIds.length} onClick={() =>
-            exportPdf.mutate({ projectId, layerIds, format: "pdf", title, paper, orientation, grid, background, layout, marks })}>
+            exportPdf.mutate({ projectId, layerIds, format: "pdf", title, paper, orientation, grid, ...(scale ? { scale } : {}), background, layout, marks })}>
             {exportPdf.isPending ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Download className="mr-1.5 h-4 w-4" />}Exportar PDF</Button>
         </div>
         <p className="text-[11px] text-muted-foreground">Arraste os elementos pelo nome; puxe o canto para redimensionar.</p>
@@ -270,32 +322,62 @@ export default function Estudio({ projectId: projectIdProp }: { projectId?: numb
             <div className="space-y-1"><Label htmlFor="atlas-ov">Sobrep. %</Label><Input id="atlas-ov" type="number" min={0} max={30} value={overlap} onChange={(e) => setOverlap(Math.min(30, Math.max(0, Number(e.target.value) || 0)))} /></div>
           </div>
           <Button size="sm" variant="outline" className="mt-2 w-full" disabled={exportAtlas.isPending || !layerIds.length || columns * rows > 24} onClick={() =>
-            exportAtlas.mutate({ projectId, layerIds, columns, rows, overlap, grid, title, paper, orientation, marks })}>
+            exportAtlas.mutate({ projectId, layerIds, columns, rows, overlap, grid, title, paper, orientation, ...(scale ? { scale } : {}), background, layout, marks })}>
             {exportAtlas.isPending ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Download className="mr-1.5 h-4 w-4" />}Exportar atlas PDF ({columns * rows} folhas)</Button>
           {columns * rows > 24 && <p className="mt-1 text-[11px] text-destructive">Máximo de 24 folhas.</p>}
         </details>
       </aside>
 
       <section className="rounded-xl border bg-muted/40 p-3">
-        <div ref={sheet} className="relative mx-auto" style={{ aspectRatio: `${pageW} / ${pageH}`, maxWidth: "100%" }}>
-          {svg
-            ? <div className="h-full w-full [&>svg]:h-full [&>svg]:w-full" dangerouslySetInnerHTML={{ __html: svg }} />
-            : <div className="grid h-full w-full place-items-center rounded bg-white text-sm text-muted-foreground">{render.isPending ? "Montando a prévia…" : layerIds.length ? "Ajuste os parâmetros" : "Selecione ao menos uma camada"}</div>}
-          {(Object.keys(elementNames) as ElementId[]).map((id) => {
-            const box = moving?.id === id ? moving.box : layout[id];
-            return (
-              <div key={id} className="pointer-events-none absolute border border-blue-600" style={{
-                left: box.x / pageW * 100 + "%", top: box.y / pageH * 100 + "%", width: box.w / pageW * 100 + "%", height: box.h / pageH * 100 + "%",
-              }}>
-                <button type="button" aria-label={"Mover " + elementNames[id]}
-                  className="pointer-events-auto absolute -top-4 left-0 cursor-move touch-none whitespace-nowrap bg-blue-700 px-1 text-[10px] text-white"
-                  onPointerDown={(e) => start(e, id, false)} onPointerMove={move} onPointerUp={finish} onPointerCancel={() => { drag.current = null; setMoving(undefined); }}>{elementNames[id]}</button>
-                <button type="button" aria-label={"Redimensionar " + elementNames[id]}
-                  className="pointer-events-auto absolute -bottom-1 -right-1 size-3 cursor-nwse-resize touch-none rounded-sm border border-white bg-blue-700"
-                  onPointerDown={(e) => start(e, id, true)} onPointerMove={move} onPointerUp={finish} onPointerCancel={() => { drag.current = null; setMoving(undefined); }} />
-              </div>
-            );
-          })}
+        {/* D06 — barra de edição: desfazer/refazer e zoom da folha (apenas visual). */}
+        <div className="mb-2 flex flex-wrap items-center gap-1">
+          <Button size="sm" variant="outline" disabled={!history.length} onClick={undo} title="Desfazer (Ctrl+Z)" aria-label="Desfazer"><Undo2 className="h-4 w-4" /></Button>
+          <Button size="sm" variant="outline" disabled={!future.length} onClick={redo} title="Refazer (Ctrl+Y)" aria-label="Refazer"><Redo2 className="h-4 w-4" /></Button>
+          <span className="mx-1 w-px self-stretch bg-border" aria-hidden="true" />
+          <Button size="sm" variant="outline" onClick={() => setSheetZoom((z) => Math.max(0.5, Math.round((z - 0.25) * 100) / 100))} title="Reduzir zoom da folha" aria-label="Reduzir zoom da folha"><ZoomOut className="h-4 w-4" /></Button>
+          <span className="w-12 text-center text-xs tabular-nums">{Math.round(sheetZoom * 100)}%</span>
+          <Button size="sm" variant="outline" onClick={() => setSheetZoom((z) => Math.min(3, Math.round((z + 0.25) * 100) / 100))} title="Ampliar zoom da folha" aria-label="Ampliar zoom da folha"><ZoomIn className="h-4 w-4" /></Button>
+          <Button size="sm" variant="ghost" onClick={() => setSheetZoom(1)} disabled={sheetZoom === 1} title="Zoom 100%">100%</Button>
+          <span className="ml-auto text-[11px] text-muted-foreground">
+            {selected ? `Selecionado: ${elementNames[selected]} · setas movem (Shift = 10 mm)` : "Clique no nome de um elemento para movê-lo pelo teclado"}
+          </span>
+        </div>
+        <div
+          className="overflow-auto"
+          tabIndex={0}
+          role="application"
+          aria-label="Folha do Estúdio Cartográfico"
+          onKeyDown={(event) => {
+            if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") { event.preventDefault(); event.shiftKey ? redo() : undo(); return; }
+            if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "y") { event.preventDefault(); redo(); return; }
+            if (!selected) return;
+            const delta = event.shiftKey ? 10 : 1;
+            const moves: Record<string, [number, number]> = { ArrowLeft: [-delta, 0], ArrowRight: [delta, 0], ArrowUp: [0, -delta], ArrowDown: [0, delta] };
+            const move2 = moves[event.key];
+            if (move2) { event.preventDefault(); nudge(selected, move2[0], move2[1]); }
+          }}
+        >
+          <div ref={sheet} className="relative mx-auto" style={{ aspectRatio: `${pageW} / ${pageH}`, width: `${sheetZoom * 100}%`, maxWidth: sheetZoom <= 1 ? "100%" : "none" }}>
+            {svg
+              ? <div className="h-full w-full [&>svg]:h-full [&>svg]:w-full" dangerouslySetInnerHTML={{ __html: svg }} />
+              : <div className="grid h-full w-full place-items-center rounded bg-white text-sm text-muted-foreground">{render.isPending ? "Montando a prévia…" : layerIds.length ? "Ajuste os parâmetros" : "Selecione ao menos uma camada"}</div>}
+            {(Object.keys(elementNames) as ElementId[]).map((id) => {
+              const box = moving?.id === id ? moving.box : layout[id];
+              return (
+                <div key={id} className={"pointer-events-none absolute border " + (selected === id ? "border-amber-500" : "border-blue-600")} style={{
+                  left: box.x / pageW * 100 + "%", top: box.y / pageH * 100 + "%", width: box.w / pageW * 100 + "%", height: box.h / pageH * 100 + "%",
+                }}>
+                  <button type="button" aria-label={"Mover " + elementNames[id]} aria-pressed={selected === id}
+                    className={"pointer-events-auto absolute -top-4 left-0 cursor-move touch-none whitespace-nowrap px-1 text-[10px] text-white " + (selected === id ? "bg-amber-600" : "bg-blue-700")}
+                    onClick={() => setSelected(id)}
+                    onPointerDown={(e) => { setSelected(id); start(e, id, false); }} onPointerMove={move} onPointerUp={finish} onPointerCancel={() => { drag.current = null; setMoving(undefined); }}>{elementNames[id]}</button>
+                  <button type="button" aria-label={"Redimensionar " + elementNames[id]}
+                    className="pointer-events-auto absolute -bottom-1 -right-1 size-3 cursor-nwse-resize touch-none rounded-sm border border-white bg-blue-700"
+                    onPointerDown={(e) => { setSelected(id); start(e, id, true); }} onPointerMove={move} onPointerUp={finish} onPointerCancel={() => { drag.current = null; setMoving(undefined); }} />
+                </div>
+              );
+            })}
+          </div>
         </div>
       </section>
     </div>
