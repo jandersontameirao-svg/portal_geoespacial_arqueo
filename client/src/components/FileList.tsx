@@ -1,17 +1,19 @@
 import { trpc } from "@/lib/trpc";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { 
-  FileText, 
-  Image as ImageIcon, 
-  File, 
-  Download, 
-  Trash2, 
-  Eye, 
+import { Input } from "@/components/ui/input";
+import {
+  FileText,
+  Image as ImageIcon,
+  File,
+  Download,
+  Trash2,
+  Eye,
   MapPin,
   FileArchive,
   History,
   ShieldCheck,
+  Search,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useState } from "react";
@@ -44,8 +46,13 @@ function FileVersionHistory({ fileId, currentVersion }: { fileId: number; curren
   );
 }
 
+type FileCategory = "all" | "geospatial" | "document" | "image" | "other";
+
 export default function FileList({ projectId, canEdit = false }: FileListProps) {
   const [viewerFile, setViewerFile] = useState<{ url: string; name: string; type: "kml" | "kmz" } | null>(null);
+  // C09 — busca por nome e filtro por tipo dentro da aba Arquivos do projeto.
+  const [search, setSearch] = useState("");
+  const [category, setCategory] = useState<FileCategory>("all");
 
   const { data: files, isLoading, refetch } = trpc.files.list.useQuery(
     { projectId },
@@ -109,6 +116,19 @@ export default function FileList({ projectId, canEdit = false }: FileListProps) 
     }
   };
 
+  const categoryOf = (file: { fileType: string; isGeospatial?: boolean }): FileCategory => {
+    if (file.isGeospatial || ["kml", "kmz", "shp", "geojson", "tif", "tiff", "gpkg"].includes(file.fileType)) return "geospatial";
+    if (["pdf", "docx", "doc", "xlsx", "xls", "txt", "csv"].includes(file.fileType)) return "document";
+    if (file.fileType === "image" || ["png", "jpg", "jpeg", "webp", "gif"].includes(file.fileType)) return "image";
+    return "other";
+  };
+  const query = search.trim().toLowerCase();
+  const filteredFiles = (files ?? []).filter((file) => {
+    if (category !== "all" && categoryOf(file) !== category) return false;
+    if (query && !file.name.toLowerCase().includes(query)) return false;
+    return true;
+  });
+
   if (isLoading) {
     return (
       <div className="text-center py-8">
@@ -141,8 +161,45 @@ export default function FileList({ projectId, canEdit = false }: FileListProps) 
         />
       )}
 
+      {/* C09 — busca por nome e filtro por tipo */}
+      <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center">
+        <div className="relative flex-1">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <Input
+            placeholder="Buscar por nome do arquivo…"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="pl-9"
+            aria-label="Buscar arquivos por nome"
+          />
+        </div>
+        <div className="flex flex-wrap gap-1">
+          {([
+            ["all", "Todos"],
+            ["geospatial", "Geoespacial"],
+            ["document", "Documentos"],
+            ["image", "Imagens"],
+            ["other", "Outros"],
+          ] as [FileCategory, string][]).map(([value, label]) => (
+            <Button
+              key={value}
+              size="sm"
+              variant={category === value ? "default" : "outline"}
+              onClick={() => setCategory(value)}
+            >
+              {label}
+            </Button>
+          ))}
+        </div>
+      </div>
+
+      {filteredFiles.length === 0 ? (
+        <div className="rounded-lg border border-dashed py-10 text-center text-sm text-slate-500 dark:text-slate-400">
+          Nenhum arquivo corresponde à busca. Ajuste o nome ou o filtro de tipo.
+        </div>
+      ) : (
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-      {files.map((file) => (
+      {filteredFiles.map((file) => (
         <Card key={file.id} className="hover:shadow-md transition-shadow">
           <CardContent className="p-4">
             <div className="flex items-start gap-3">
@@ -214,6 +271,7 @@ export default function FileList({ projectId, canEdit = false }: FileListProps) 
         </Card>
       ))}
       </div>
+      )}
     </>
   );
 }

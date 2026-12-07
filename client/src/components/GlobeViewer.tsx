@@ -27,6 +27,8 @@ import {
   Upload,
   Printer,
   Eraser,
+  ChevronDown,
+  ChevronUp,
 } from "lucide-react";
 import {
   Dialog,
@@ -291,6 +293,12 @@ export default function GlobeViewer({
     return isGeoBounds(ext?.bounds) ? 12 : Math.round(10 - initialPosition.altitude * 2);
   });
   const [viewMode, setViewMode] = useState<"2d" | "3d">("2d");
+  // C68 — a caixa informativa pode ser recolhida para não cobrir o mapa; a
+  // preferência persiste. Alertas são sempre mostrados, mesmo recolhida.
+  const [infoExpanded, setInfoExpanded] = useState(() => {
+    try { return localStorage.getItem("geoportal-map-info-collapsed") !== "1"; }
+    catch { return true; }
+  });
   const [saveDialogOpen, setSaveDialogOpen] = useState(false);
   const [currentShape, setCurrentShape] = useState<any>(null);
   const [shapeName, setShapeName] = useState("");
@@ -1423,14 +1431,25 @@ export default function GlobeViewer({
             {projectId ? `Projeto #${projectId}` : "Visão Global"} •{" "}
             {enabledIds.length} selecionado(s)
           </span>
+          <button
+            type="button"
+            className="ml-1 rounded p-0.5 text-muted-foreground hover:bg-muted"
+            aria-label={infoExpanded ? "Recolher informações do mapa" : "Expandir informações do mapa"}
+            aria-expanded={infoExpanded}
+            onClick={() => {
+              const next = !infoExpanded;
+              setInfoExpanded(next);
+              try { localStorage.setItem("geoportal-map-info-collapsed", next ? "0" : "1"); } catch { /* preferência opcional */ }
+            }}
+          >
+            {infoExpanded ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronUp className="h-3.5 w-3.5" />}
+          </button>
         </div>
         <div
           className="mt-1 space-y-1 text-xs text-muted-foreground"
           aria-live="polite"
         >
-          {requestedProjectId && !projectId && !projectsError && projects && (
-            <p>Projeto contextual não disponível para esta conta.</p>
-          )}
+          {/* Alertas sempre visíveis; dicas secundárias só quando expandido. */}
           {projectsError && (
             <p role="alert">
               Projetos indisponíveis; seleções e overlays não exibidos.
@@ -1446,17 +1465,24 @@ export default function GlobeViewer({
               Geometrias indisponíveis; overlays de geometrias removidos.
             </p>
           )}
-          {geometriesLoading && enabledIds.length > 0 && (
-            <p>Carregando geometrias…</p>
-          )}
-          {viewMode === "2d" && !projectId && (
-            <p>
-              Para desenhar, importar ou exportar, abra o workspace de um
-              projeto.
-            </p>
-          )}
-          {viewMode === "2d" && projectId && !canWriteContext && (
-            <p>Contexto somente leitura; desenho/importação requerem editor.</p>
+          {infoExpanded && (
+            <>
+              {requestedProjectId && !projectId && !projectsError && projects && (
+                <p>Projeto contextual não disponível para esta conta.</p>
+              )}
+              {geometriesLoading && enabledIds.length > 0 && (
+                <p>Carregando geometrias…</p>
+              )}
+              {viewMode === "2d" && !projectId && (
+                <p>
+                  Para desenhar, importar ou exportar, abra o workspace de um
+                  projeto.
+                </p>
+              )}
+              {viewMode === "2d" && projectId && !canWriteContext && (
+                <p>Contexto somente leitura; desenho/importação requerem editor.</p>
+              )}
+            </>
           )}
         </div>
       </div>

@@ -462,7 +462,7 @@ export default function Home() {
           >
             <GlobeViewer key={contextualProjectId ?? "global"} projectId={contextualProjectId} />
             {contextualProjectId && new URLSearchParams(search).has("voltar") && (
-              <a className="absolute bottom-10 left-4 z-[600] rounded-md border bg-white px-4 py-2 text-sm font-medium text-slate-900 shadow hover:bg-slate-50" href={"/projects/" + contextualProjectId + "?tab=" + (["members", "files", "history", "map"].find((tab) => tab === new URLSearchParams(search).get("voltar")) ?? "map")}>
+              <a className="absolute bottom-10 left-4 z-[600] rounded-md border bg-white px-4 py-2 text-sm font-medium text-slate-900 shadow hover:bg-slate-50" href={"/projects/" + contextualProjectId + "?tab=" + (["overview", "members", "files", "map", "estudio", "plantas", "history"].find((tab) => tab === new URLSearchParams(search).get("voltar")) ?? "map")}>
                 ← Voltar ao projeto
               </a>
             )}
