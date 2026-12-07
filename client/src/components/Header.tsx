@@ -19,7 +19,6 @@ import {
   User, 
   FolderKanban,
   Printer,
-  BookOpen,
   FileUp,
   Users,
   Database,
@@ -28,10 +27,7 @@ import {
   Shield,
   ChevronDown,
   Layers,
-  Map as MapIcon,
-  Sparkles,
   Server,
-  MessageSquare,
   MessageSquarePlus,
   Grid3x3
 } from "lucide-react";
@@ -144,24 +140,6 @@ export default function Header() {
                 <DropdownMenuLabel>Ferramentas Geoespaciais</DropdownMenuLabel>
                 <DropdownMenuSeparator />
                 <DropdownMenuGroup>
-                  <Link href="/atena">
-                    <DropdownMenuItem className="cursor-pointer">
-                      <Sparkles className="mr-2 h-4 w-4 text-orange-500" />
-                      <div>
-                        <span>Atena Cartógrafa</span>
-                        <p className="text-xs text-slate-500">Planos, análises e modelos por projeto</p>
-                      </div>
-                    </DropdownMenuItem>
-                  </Link>
-                  <Link href="/assistente">
-                    <DropdownMenuItem className="cursor-pointer">
-                      <MessageSquare className="mr-2 h-4 w-4 text-orange-500" />
-                      <div>
-                        <span>Assistente Atena</span>
-                        <p className="text-xs text-slate-500">Chat operacional, memórias e ações</p>
-                      </div>
-                    </DropdownMenuItem>
-                  </Link>
                   <Link href="/observacoes">
                     <DropdownMenuItem className="cursor-pointer">
                       <MessageSquarePlus className="mr-2 h-4 w-4 text-rose-500" />
@@ -180,39 +158,12 @@ export default function Header() {
                       </div>
                     </DropdownMenuItem>
                   </Link>
-                  <Link href="/estudio">
-                    <DropdownMenuItem className="cursor-pointer">
-                      <MapIcon className="mr-2 h-4 w-4 text-emerald-600" />
-                      <div>
-                        <span>Estúdio Cartográfico</span>
-                        <p className="text-xs text-slate-500">Montar e exportar pranchas A4–A0</p>
-                      </div>
-                    </DropdownMenuItem>
-                  </Link>
-                  <Link href="/plantas">
-                    <DropdownMenuItem className="cursor-pointer">
-                      <MapIcon className="mr-2 h-4 w-4 text-emerald-600" />
-                      <div>
-                        <span>Estúdio de Plantas</span>
-                        <p className="text-xs text-slate-500">Desenho 2D, implantação e pranchas técnicas</p>
-                      </div>
-                    </DropdownMenuItem>
-                  </Link>
                   <Link href="/technical-maps">
                     <DropdownMenuItem className="cursor-pointer">
                       <Printer className="mr-2 h-4 w-4 text-blue-500" />
                       <div>
                         <span>Mapas Técnicos ABNT</span>
                         <p className="text-xs text-slate-500">Gerar mapas com padrão técnico</p>
-                      </div>
-                    </DropdownMenuItem>
-                  </Link>
-                  <Link href="/atlas">
-                    <DropdownMenuItem className="cursor-pointer">
-                      <BookOpen className="mr-2 h-4 w-4 text-green-500" />
-                      <div>
-                        <span>Atlas Automático</span>
-                        <p className="text-xs text-slate-500">Gerar atlas multipágina</p>
                       </div>
                     </DropdownMenuItem>
                   </Link>
@@ -231,15 +182,6 @@ export default function Header() {
                       <div>
                         <span>Gestão e Conexões</span>
                         <p className="text-xs text-slate-500">Cadastro de fontes e bases oficiais</p>
-                      </div>
-                    </DropdownMenuItem>
-                  </Link>
-                  <Link href="/sharepoint">
-                    <DropdownMenuItem className="cursor-pointer">
-                      <CloudDownload className="mr-2 h-4 w-4 text-sky-500" />
-                      <div>
-                        <span>Acervo SharePoint (Coletor)</span>
-                        <p className="text-xs text-slate-500">Navegar e abrir no mapa os arquivos coletados</p>
                       </div>
                     </DropdownMenuItem>
                   </Link>
@@ -429,18 +371,6 @@ export default function Header() {
                 </Link>
                 <DropdownMenuSeparator />
                 <DropdownMenuLabel>Ferramentas</DropdownMenuLabel>
-                <Link href="/atena">
-                  <DropdownMenuItem className="cursor-pointer">
-                    <Sparkles className="mr-2 h-4 w-4 text-orange-500" />
-                    Atena Cartógrafa
-                  </DropdownMenuItem>
-                </Link>
-                <Link href="/assistente">
-                  <DropdownMenuItem className="cursor-pointer">
-                    <MessageSquare className="mr-2 h-4 w-4 text-orange-500" />
-                    Assistente Atena
-                  </DropdownMenuItem>
-                </Link>
                 <Link href="/observacoes">
                   <DropdownMenuItem className="cursor-pointer">
                     <MessageSquarePlus className="mr-2 h-4 w-4 text-rose-500" />
@@ -457,12 +387,6 @@ export default function Header() {
                   <DropdownMenuItem className="cursor-pointer">
                     <Printer className="mr-2 h-4 w-4" />
                     Mapas ABNT
-                  </DropdownMenuItem>
-                </Link>
-                <Link href="/atlas">
-                  <DropdownMenuItem className="cursor-pointer">
-                    <BookOpen className="mr-2 h-4 w-4" />
-                    Atlas
                   </DropdownMenuItem>
                 </Link>
                 <Link href="/files">
