@@ -23,14 +23,29 @@ type StudioModel = {
   id: string; grupo: "Empreendimento" | "Meio físico" | "Arqueologia" | "Atlas";
   nome: string; camadas: string; config: Partial<{ paper: Paper; orientation: Orientation; background: StudioBackground; grid: number; scale: number }>;
 };
+// C24/C25 — biblioteca ampliada de finalidades. Cada modelo só predefine
+// folha/fundo/escala/grade e indica as camadas úteis; não cria dados nem
+// resultados. A biblioteca pode crescer; "modelo" é ponto de partida, não
+// "produto salvo".
 const STUDIO_MODELS: StudioModel[] = [
+  // Empreendimento
   { id: "emp-localizacao", grupo: "Empreendimento", nome: "Localização do empreendimento", camadas: "ADA/eixo, AID, AII, limites", config: { paper: "A3", orientation: "landscape", background: "cartografico", grid: 25000 } },
   { id: "emp-influencia", grupo: "Empreendimento", nome: "Áreas de influência (ADA/AID/AII)", camadas: "ADA, AID, AII, municípios", config: { paper: "A3", orientation: "landscape", background: "claro", grid: 25000 } },
-  { id: "fis-topografia", grupo: "Meio físico", nome: "Topografia / relevo", camadas: "curvas, hidrografia, ADA", config: { paper: "A3", orientation: "landscape", background: "esri-imagery", grid: 10000 } },
+  { id: "emp-detalhe", grupo: "Empreendimento", nome: "Detalhe de trecho da LT", camadas: "eixo/ADA, seccionamentos, SE", config: { paper: "A3", orientation: "landscape", background: "esri-imagery", grid: 10000 } },
+  // Meio físico
+  { id: "fis-topografia", grupo: "Meio físico", nome: "Topografia", camadas: "curvas, pontos cotados, ADA", config: { paper: "A3", orientation: "landscape", background: "esri-light-gray", grid: 10000 } },
+  { id: "fis-relevo", grupo: "Meio físico", nome: "Relevo e hipsometria", camadas: "hipsometria/relevo, curvas, ADA", config: { paper: "A3", orientation: "landscape", background: "claro", grid: 10000 } },
   { id: "fis-hidrografia", grupo: "Meio físico", nome: "Hidrografia e bacias", camadas: "drenagem, bacias, ADA", config: { paper: "A3", orientation: "landscape", background: "claro", grid: 25000 } },
+  { id: "fis-uso-solo", grupo: "Meio físico", nome: "Uso e cobertura do solo", camadas: "uso do solo (MapBiomas/WorldCover), ADA", config: { paper: "A3", orientation: "landscape", background: "claro", grid: 25000 } },
+  // Arqueologia
   { id: "arq-sitios", grupo: "Arqueologia", nome: "Sítios e unidades de prospecção", camadas: "sítios, unidades, ADA", config: { paper: "A3", orientation: "landscape", background: "esri-light-gray", grid: 10000 } },
   { id: "arq-malha", grupo: "Arqueologia", nome: "Malha de campo planejada", camadas: "malha de pontos, ADA/eixo", config: { paper: "A3", orientation: "landscape", background: "esri-imagery", grid: 5000 } },
+  { id: "arq-delimitacao", grupo: "Arqueologia", nome: "Delimitação de sítio arqueológico", camadas: "sítio, limites, poços/sondagens", config: { paper: "A3", orientation: "landscape", background: "esri-imagery", grid: 5000 } },
+  { id: "arq-pocos", grupo: "Arqueologia", nome: "Poços-teste executados", camadas: "poços executados, malha planejada, ADA", config: { paper: "A3", orientation: "landscape", background: "esri-imagery", grid: 5000 } },
+  { id: "arq-planejado-executado", grupo: "Arqueologia", nome: "Planejado × executado", camadas: "malha planejada, poços executados, ADA", config: { paper: "A3", orientation: "landscape", background: "esri-light-gray", grid: 5000 } },
+  // Atlas
   { id: "atlas-corredor", grupo: "Atlas", nome: "Corredor da ADA (1:4500)", camadas: "eixo/ADA, AID", config: { paper: "A3", orientation: "landscape", background: "esri-imagery", grid: 5000, scale: 4500 } },
+  { id: "atlas-sitios-iphan", grupo: "Atlas", nome: "Atlas de localização dos sítios IPHAN", camadas: "sítios IPHAN, eixo/ADA, AII", config: { paper: "A3", orientation: "landscape", background: "esri-light-gray", grid: 10000 } },
 ];
 
 export default function Estudio({ projectId: projectIdProp }: { projectId?: number } = {}) {
@@ -333,7 +348,12 @@ export default function Estudio({ projectId: projectIdProp }: { projectId?: numb
                 <SelectGroup key={grupo}>
                   <SelectLabel>{grupo}</SelectLabel>
                   {STUDIO_MODELS.filter((m) => m.grupo === grupo).map((m) => (
-                    <SelectItem key={m.id} value={m.id}>{m.nome}</SelectItem>
+                    <SelectItem key={m.id} value={m.id}>
+                      <span className="flex flex-col">
+                        <span>{m.nome}</span>
+                        <span className="text-[11px] text-muted-foreground">Camadas úteis: {m.camadas}</span>
+                      </span>
+                    </SelectItem>
                   ))}
                 </SelectGroup>
               ))}
