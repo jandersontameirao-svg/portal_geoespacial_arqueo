@@ -1,12 +1,11 @@
-import {samplePlant} from './previa-plantas.mts';
+import {georeferencedPlant} from './previa-planta-georreferenciada.mts';
 import {readStudioView,readPaper} from './previa-layout.mts';
 import {prepareStudioBases} from './previa-raster/angicos/prancha.mts';
 
 /** Codex: preview adapter for reviewed map/plant creation. Reuses the existing
  * save APIs and never edits an existing document. Knowledge cannot define tools,
  * URLs or geometry IDs. Logos come from the user's project metadata snapshot.
- * The plant is a labelled synthetic example; its satellite context is NOT a
- * georeferenced placement of its local CAD entities.
+ * Plants use real project layers and raster sampled in the same metric frame.
  */
 export async function reviewedProduct(method:string,input:any,workflow:any) {
   const text=String(input?.text??'');
@@ -24,8 +23,8 @@ export async function reviewedProduct(method:string,input:any,workflow:any) {
   const logos=/logos?|marcas?/i.test(text) || /logos?/i.test((input.knowledge??[]).filter((r:any)=>r.reviewStatus==='revisado').map((r:any)=>r.title).join(' '));
   if(logos&&!images.length)throw Error('Cadastre e salve pelo menos uma logo nas Informações do projeto.');
   const missing=logos&&images.length<2?' A logo do cliente ou da empresa ainda não foi cadastrada; não será inventada.':'';
-  const description=(plant?'Planta de ensaio fictícia':'Novo mapa de localização')+` em ${paper} ${portrait?'retrato':'paisagem'}`+
-    (imagery?(plant?', com imagem de satélite apenas como referência visual, sem vínculo de escala ao desenho':', com mapa-base de satélite georreferenciado'):'')+
+  const description=(plant?'Planta com camadas reais do projeto':'Novo mapa de localização')+` em ${paper} ${portrait?'retrato':'paisagem'}`+
+    (imagery?', com mapa-base de satélite georreferenciado':'')+
     (logos?`, com ${images.length} logo(s) do cadastro do projeto`:'')+'.'+missing;
   if(method==='atena.previewPlan')return {summary:description+' Salvar como novo e abrir no Estúdio.'};
   const marks={empresa:0,cliente:0};
@@ -42,18 +41,10 @@ export async function reviewedProduct(method:string,input:any,workflow:any) {
     const product=await workflow('previewProducts.save',{projectId:11,copy:true,product:{id:'mapa',title:'Localização · Atena · conhecimento revisado',paper,orientation:portrait?'portrait':'landscape',layerIds:projectLayers.map((item:any)=>item.id),columns:1,rows:1,overlap:0,grid:25000,marks,view}},true);
     return {studioUrl:'/projects/11?tab=products&modelo='+encodeURIComponent(product.id),message:description,createdProductId:product.id};
   }
-  const doc=samplePlant('Planta de ensaio · Atena · conhecimento revisado');
-  doc.paper=paper as 'A3'|'A4';doc.portrait=portrait;
-  doc.author=String(info.manager||'Ensaio fictício').slice(0,80);
+  const requestedScale=text.match(/\b1\s*:\s*(\d+(?:\.\d{3})*)\b/)?.[1];
+  const doc=await georeferencedPlant(projectLayers,paper as 'A3'|'A4',portrait,String(info.manager||'').slice(0,80),requestedScale?Number(requestedScale.replaceAll('.','')):undefined);
   const w=portrait?(paper==='A3'?297:210):(paper==='A3'?420:297);
   const h=portrait?(paper==='A3'?420:297):(paper==='A3'?297:210);
-  doc.images=[];
-  if(imagery){
-    const context=await prepareStudioBases(projectLayers,{paper,orientation:portrait?'portrait':'landscape',view} as any);
-    const data=(context as any).baseImages?.principal;
-    if(!data)throw Error('Imagem de fundo indisponível; a planta não foi salva.');
-    doc.images.push({id:crypto.randomUUID(),name:'Fundo de satélite · referência sem vínculo de escala ao desenho',layer:'Imagem de fundo',role:'background',data,x:9,y:9,width:w-18,height:h-52,opacity:0.65});
-  }
   if(logos)images.forEach((key,i)=>doc.images!.push({id:crypto.randomUUID(),name:key==='companyLogo'?'Logo da empresa':'Logo do cliente',layer:'Logos',role:'logo',data:info[key],x:w-132+i*62,y:h-36,width:55,height:23,opacity:1}));
   const saved=await workflow('previewPlants.save',{projectId:11,plant:doc},true);
   return {studioUrl:'/projects/11?tab=plants&planta='+saved.id,message:description,createdPlantId:saved.id};
