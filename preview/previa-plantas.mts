@@ -1,6 +1,8 @@
 export type Point = [number,number];
 export type Entity = {kind:"line"|"rect"|"circle"|"text"|"dimension"|"block"; a:Point; b:Point; layer:string; label:string};
+export type PlantImage = { id:string; name:string; layer:string; data:string; x:number; y:number; width:number; height:number; opacity:number };
 export type Plant = {
+  layers?:{name:string;visible:boolean}[]; images?:PlantImage[];
   title:string; scale:number; paper:"A4"|"A3"; portrait:boolean; author:string;
   origin?:{zone:number; south:boolean; east:number; north:number; rotation:number; unit:"m"|"cm"|"mm"};
   entities:Entity[];
@@ -22,7 +24,17 @@ export function readPlant(value:Plant):Plant {
   if (o && (!Number.isInteger(o.zone)||o.zone<1||o.zone>60||typeof o.south!=="boolean"||
     !Number.isFinite(o.east)||o.east<100000||o.east>900000||!Number.isFinite(o.north)||o.north<0||o.north>10000000||
     !Number.isFinite(o.rotation)||Math.abs(o.rotation)>360||!["m","cm","mm"].includes(o.unit))) throw Error("Confira a implantação SIRGAS 2000 / UTM.");
-  return {title,scale:value.scale,paper:value.paper,portrait:value.portrait===true,author:label(value.author,80),
+  // Codex: sheet images use millimetres, independently of drawing scale.
+  // They persist with the version and SVG, and never become GIS geometries.
+  const layers=(value.layers??[]).map(item=>({name:label(item.name,40),visible:item.visible!==false}));
+  if(layers.length>80)throw Error("Use até 80 camadas.");
+  const images=(value.images??[]).map(item=>{
+    if(!/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(item.data)||item.data.length>900000)throw Error("Imagem inválida ou muito grande.");
+    if(![item.x,item.y,item.width,item.height,item.opacity].every(Number.isFinite)||item.width<=0||item.height<=0||item.x<0||item.y<0||item.opacity<0||item.opacity>1)throw Error("Confira a posição e o tamanho da imagem.");
+    return {...item,id:label(item.id,80),name:label(item.name,100),layer:label(item.layer,40)};
+  });
+  if(images.length>12)throw Error("Use até 12 imagens por planta.");
+  return {layers,images,title,scale:value.scale,paper:value.paper,portrait:value.portrait===true,author:label(value.author,80),
     origin:o && {zone:o.zone,south:o.south,east:o.east,north:o.north,rotation:o.rotation,unit:o.unit},
     entities:value.entities.map(item=>{
       if (!item || !kinds.includes(item.kind)) throw Error("Tipo de elemento indisponível.");
@@ -59,3 +71,4 @@ export function plantGeoJson(plant:Plant,project:(point:Point)=>Point) {
     return [{type:"Feature",id:index+1,geometry,properties:{nome:entity.label||entity.layer,camada:entity.layer,tipo:kind}}];
   })};
 }
+
