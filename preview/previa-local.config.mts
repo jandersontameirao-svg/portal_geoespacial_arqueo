@@ -225,6 +225,8 @@ const demoApi = {
         {visiblePlan &&`);
     }
     if (path.endsWith("/pages/ProjectDetail.tsx")) {
+      source = 'import ProjectInformationPreview from "../components/ProjectInformationPreview";\n' + source;
+      source = source.replace(/(<TabsContent value="overview"[^>]*>)[\s\S]*?(<\/TabsContent>)/, '$1<ProjectInformationPreview key={project.id} project={project}/>$2');
       return source
         .replace('  const { data: members,', `  useEffect(() => {
     if (!project || project.id !== projectId || !user?.id) return;
