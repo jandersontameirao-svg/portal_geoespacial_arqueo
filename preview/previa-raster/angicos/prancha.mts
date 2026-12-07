@@ -669,3 +669,9 @@ export async function prepareStudioBases(layers: Layer[], options: Options, shee
   await Promise.all(tasks);
   return {...options,baseImages:images};
 }
+
+// Codex: use exactly the same UTM projection for plant vectors and raster sampling.
+export const projectPlantCoordinate = (point:number[]):number[] => utm.forward(point);
+export const inversePlantCoordinate = (point:number[]):number[] => utm.inverse(point);
+export const plantBasemap = (center:number[],widthMetres:number,heightMetres:number) => exportBase("esri-imagery",utm,center,widthMetres,heightMetres,900);
+
