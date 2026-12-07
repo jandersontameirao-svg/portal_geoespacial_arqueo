@@ -82,6 +82,10 @@ const demoApi = {
           </main>;
         }`;
     }
+    // Codex: knowledge authoring stays isolated in the preview, with explicit retrieval status.
+    if (path.endsWith("/pages/Atena.tsx")) {
+      return 'import AtenaKnowledgePreview from "../components/AtenaKnowledgePreview";\n' + source.replace('      <AtenaPanel', '      <AtenaKnowledgePreview />\n      <AtenaPanel');
+    }
     if (path.endsWith("/components/AtenaChatWidget.tsx")) {
       return source
         .replace("  const interpret = trpc.atena.interpret.useMutation();", `  const utils = trpc.useUtils();
