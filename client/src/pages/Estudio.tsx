@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "sonner";
-import { Download, Loader2, Save, Undo2, Redo2, ZoomIn, ZoomOut } from "lucide-react";
+import { Download, Loader2, Save, Undo2, Redo2, ZoomIn, ZoomOut, AlignStartVertical, AlignCenterVertical, AlignEndVertical, AlignStartHorizontal, AlignCenterHorizontal, AlignEndHorizontal, AlignHorizontalDistributeCenter, AlignVerticalDistributeCenter, Lock, LockOpen } from "lucide-react";
 import { defaultLayout, defaultStudioPaper, portraitLayout, studioBackgrounds, studioSymbols, type Layout, type Orientation, type Paper, type StudioBackground, type StudioProductStyle, type StudioSymbol } from "@shared/studioLayout";
 
 type Box = { x: number; y: number; w: number; h: number };
@@ -60,7 +60,11 @@ export default function Estudio({ projectId: projectIdProp }: { projectId?: numb
   // teclado) e zoom da folha (apenas visual, não altera a escala cartográfica).
   const [history, setHistory] = useState<Layout[]>([]);
   const [future, setFuture] = useState<Layout[]>([]);
-  const [selected, setSelected] = useState<ElementId | null>(null);
+  // C29 — seleção múltipla (Shift+clique) para distribuir/alinhar vários elementos.
+  const [selected, setSelected] = useState<ElementId[]>([]);
+  // C31 — trava de posição por elemento (auxílio de edição da sessão).
+  const [locked, setLocked] = useState<Set<ElementId>>(() => new Set());
+  const moved = useRef(false);
   const [sheetZoom, setSheetZoom] = useState(1);
   const brandsQuery = trpc.studioProducts.brands.useQuery(undefined, { enabled: isAuthenticated });
   const brands = brandsQuery.data ?? [];
@@ -92,7 +96,7 @@ export default function Estudio({ projectId: projectIdProp }: { projectId?: numb
     setStyles((config?.styles as Record<number, StudioProductStyle>) ?? {});
     setHistory([]);
     setFuture([]);
-    setSelected(null);
+    setSelected([]);
   }
   function openProduct(product?: { productKey: string; title: string; config: unknown }) {
     if (product) applyConfig(product.config as StudioConfig, product.productKey, product.title);
@@ -178,14 +182,22 @@ export default function Estudio({ projectId: projectIdProp }: { projectId?: numb
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [paramsKey, projectId]);
 
+  const clampN = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
+  const isLocked = (id: ElementId) => locked.has(id);
+  function toggleSelect(id: ElementId, additive: boolean) {
+    if (moved.current) { moved.current = false; return; } // não re-selecionar após arrastar
+    setSelected((cur) => additive ? (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]) : [id]);
+  }
   function start(event: PointerEvent<HTMLButtonElement>, id: ElementId, resize: boolean) {
-    if (event.button !== 0) return;
+    moved.current = false;
+    if (event.button !== 0 || isLocked(id)) return;
     event.currentTarget.setPointerCapture(event.pointerId);
     drag.current = { id, box: layout[id], x: event.clientX, y: event.clientY, resize };
   }
   function move(event: PointerEvent<HTMLButtonElement>) {
     const active = drag.current, bounds = sheet.current?.getBoundingClientRect();
     if (!active || !bounds?.width || !bounds.height) return;
+    moved.current = true;
     const dx = (event.clientX - active.x) * pageW / bounds.width, dy = (event.clientY - active.y) * pageH / bounds.height;
     const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
     const { x, y, w, h } = active.box;
@@ -216,17 +228,62 @@ export default function Estudio({ projectId: projectIdProp }: { projectId?: numb
       return next.slice(1);
     });
   }
-  function nudge(id: ElementId, dx: number, dy: number) {
-    const box = layout[id];
-    const next = {
-      ...layout,
-      [id]: {
-        ...box,
-        x: Math.min(pageW - box.w, Math.max(0, box.x + dx)),
-        y: Math.min(pageH - box.h, Math.max(0, box.y + dy)),
-      },
-    };
+  // C29/C31 — move por teclado todos os elementos selecionados (exceto travados).
+  function nudgeSelected(dx: number, dy: number) {
+    const ids = selected.filter((id) => !isLocked(id));
+    if (!ids.length) return;
+    const next = { ...layout };
+    for (const id of ids) {
+      const box = layout[id];
+      next[id] = { ...box, x: clampN(box.x + dx, 0, pageW - box.w), y: clampN(box.y + dy, 0, pageH - box.h) };
+    }
     commitLayout(next);
+  }
+  // C31 — alinhar 2+ elementos pela caixa envolvente da seleção.
+  type AlignKind = "left" | "hcenter" | "right" | "top" | "vcenter" | "bottom";
+  function align(kind: AlignKind) {
+    const ids = selected.filter((id) => !isLocked(id));
+    if (ids.length < 2) return;
+    const boxes = ids.map((id) => layout[id]);
+    const minX = Math.min(...boxes.map((b) => b.x)), maxR = Math.max(...boxes.map((b) => b.x + b.w));
+    const minY = Math.min(...boxes.map((b) => b.y)), maxB = Math.max(...boxes.map((b) => b.y + b.h));
+    const cx = (minX + maxR) / 2, cy = (minY + maxB) / 2;
+    const next = { ...layout };
+    for (const id of ids) {
+      const b = layout[id];
+      let { x, y } = b;
+      if (kind === "left") x = minX; else if (kind === "right") x = maxR - b.w; else if (kind === "hcenter") x = cx - b.w / 2;
+      else if (kind === "top") y = minY; else if (kind === "bottom") y = maxB - b.h; else if (kind === "vcenter") y = cy - b.h / 2;
+      next[id] = { ...b, x: clampN(x, 0, pageW - b.w), y: clampN(y, 0, pageH - b.h) };
+    }
+    commitLayout(next);
+  }
+  // C29 — distribuir 3+ elementos com espaçamento igual, preservando os extremos.
+  function distribute(axis: "h" | "v") {
+    const ids = selected.filter((id) => !isLocked(id));
+    if (ids.length < 3) return;
+    const center = (b: Box) => (axis === "h" ? b.x + b.w / 2 : b.y + b.h / 2);
+    const sorted = [...ids].sort((a, b) => center(layout[a]) - center(layout[b]));
+    const c0 = center(layout[sorted[0]]), c1 = center(layout[sorted[sorted.length - 1]]);
+    const step = (c1 - c0) / (sorted.length - 1);
+    const next = { ...layout };
+    sorted.forEach((id, i) => {
+      if (i === 0 || i === sorted.length - 1) return; // extremos fixos
+      const b = layout[id], target = c0 + step * i;
+      next[id] = axis === "h"
+        ? { ...b, x: clampN(target - b.w / 2, 0, pageW - b.w) }
+        : { ...b, y: clampN(target - b.h / 2, 0, pageH - b.h) };
+    });
+    commitLayout(next);
+  }
+  function toggleLockSelected() {
+    if (!selected.length) return;
+    setLocked((cur) => {
+      const next = new Set(cur);
+      const allLocked = selected.every((id) => cur.has(id));
+      for (const id of selected) { if (allLocked) next.delete(id); else next.add(id); }
+      return next;
+    });
   }
   function finish() {
     drag.current = null;
@@ -480,9 +537,35 @@ export default function Estudio({ projectId: projectIdProp }: { projectId?: numb
           <Button size="sm" variant="outline" onClick={() => setSheetZoom((z) => Math.min(3, Math.round((z + 0.25) * 100) / 100))} title="Ampliar zoom da folha" aria-label="Ampliar zoom da folha"><ZoomIn className="h-4 w-4" /></Button>
           <Button size="sm" variant="ghost" onClick={() => setSheetZoom(1)} disabled={sheetZoom === 1} title="Zoom 100%">100%</Button>
           <span className="ml-auto text-[11px] text-muted-foreground">
-            {selected ? `Selecionado: ${elementNames[selected]} · setas movem (Shift = 10 mm)` : "Clique no nome de um elemento para movê-lo pelo teclado"}
+            {selected.length === 0
+              ? "Clique no nome de um elemento; Shift+clique seleciona vários"
+              : selected.length === 1
+                ? `Selecionado: ${elementNames[selected[0]]} · setas movem (Shift = 10 mm)`
+                : `${selected.length} elementos · alinhe, distribua ou mova com as setas`}
           </span>
         </div>
+        {/* C29/C31 — alinhamento, distribuição (3+) e trava de posição. */}
+        {selected.length > 0 && (
+          <div className="mb-2 flex flex-wrap items-center gap-1 rounded-md border bg-background/60 p-1">
+            <span className="px-1 text-[11px] text-muted-foreground">Alinhar:</span>
+            <Button size="sm" variant="outline" className="h-7 w-7 p-0" disabled={selected.length < 2} onClick={() => align("left")} title="Alinhar à esquerda" aria-label="Alinhar à esquerda"><AlignStartVertical className="h-4 w-4" /></Button>
+            <Button size="sm" variant="outline" className="h-7 w-7 p-0" disabled={selected.length < 2} onClick={() => align("hcenter")} title="Centralizar horizontalmente" aria-label="Centralizar horizontalmente"><AlignCenterVertical className="h-4 w-4" /></Button>
+            <Button size="sm" variant="outline" className="h-7 w-7 p-0" disabled={selected.length < 2} onClick={() => align("right")} title="Alinhar à direita" aria-label="Alinhar à direita"><AlignEndVertical className="h-4 w-4" /></Button>
+            <Button size="sm" variant="outline" className="h-7 w-7 p-0" disabled={selected.length < 2} onClick={() => align("top")} title="Alinhar ao topo" aria-label="Alinhar ao topo"><AlignStartHorizontal className="h-4 w-4" /></Button>
+            <Button size="sm" variant="outline" className="h-7 w-7 p-0" disabled={selected.length < 2} onClick={() => align("vcenter")} title="Centralizar verticalmente" aria-label="Centralizar verticalmente"><AlignCenterHorizontal className="h-4 w-4" /></Button>
+            <Button size="sm" variant="outline" className="h-7 w-7 p-0" disabled={selected.length < 2} onClick={() => align("bottom")} title="Alinhar à base" aria-label="Alinhar à base"><AlignEndHorizontal className="h-4 w-4" /></Button>
+            <span className="mx-1 w-px self-stretch bg-border" aria-hidden="true" />
+            <span className="px-1 text-[11px] text-muted-foreground">Distribuir:</span>
+            <Button size="sm" variant="outline" className="h-7 w-7 p-0" disabled={selected.length < 3} onClick={() => distribute("h")} title="Distribuir horizontalmente (3+)" aria-label="Distribuir horizontalmente"><AlignHorizontalDistributeCenter className="h-4 w-4" /></Button>
+            <Button size="sm" variant="outline" className="h-7 w-7 p-0" disabled={selected.length < 3} onClick={() => distribute("v")} title="Distribuir verticalmente (3+)" aria-label="Distribuir verticalmente"><AlignVerticalDistributeCenter className="h-4 w-4" /></Button>
+            <span className="mx-1 w-px self-stretch bg-border" aria-hidden="true" />
+            <Button size="sm" variant="outline" className="h-7 gap-1 px-2" onClick={toggleLockSelected} title="Travar/destravar posição"
+              aria-label="Travar ou destravar posição">
+              {selected.every((id) => locked.has(id)) ? <LockOpen className="h-4 w-4" /> : <Lock className="h-4 w-4" />}
+              <span className="text-[11px]">{selected.every((id) => locked.has(id)) ? "Destravar" : "Travar"}</span>
+            </Button>
+          </div>
+        )}
         <div
           className="overflow-auto"
           tabIndex={0}
@@ -491,11 +574,11 @@ export default function Estudio({ projectId: projectIdProp }: { projectId?: numb
           onKeyDown={(event) => {
             if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") { event.preventDefault(); event.shiftKey ? redo() : undo(); return; }
             if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "y") { event.preventDefault(); redo(); return; }
-            if (!selected) return;
+            if (!selected.length) return;
             const delta = event.shiftKey ? 10 : 1;
             const moves: Record<string, [number, number]> = { ArrowLeft: [-delta, 0], ArrowRight: [delta, 0], ArrowUp: [0, -delta], ArrowDown: [0, delta] };
             const move2 = moves[event.key];
-            if (move2) { event.preventDefault(); nudge(selected, move2[0], move2[1]); }
+            if (move2) { event.preventDefault(); nudgeSelected(move2[0], move2[1]); }
           }}
         >
           <div ref={sheet} className="relative mx-auto" style={{ aspectRatio: `${pageW} / ${pageH}`, width: `${sheetZoom * 100}%`, maxWidth: sheetZoom <= 1 ? "100%" : "none" }}>
@@ -504,17 +587,23 @@ export default function Estudio({ projectId: projectIdProp }: { projectId?: numb
               : <div className="grid h-full w-full place-items-center rounded bg-white text-sm text-muted-foreground">{render.isPending ? "Montando a prévia…" : layerIds.length ? "Ajuste os parâmetros" : "Selecione ao menos uma camada"}</div>}
             {(Object.keys(elementNames) as ElementId[]).map((id) => {
               const box = moving?.id === id ? moving.box : layout[id];
+              const isSel = selected.includes(id);
+              const lock = isLocked(id);
+              const borderClass = lock ? "border-dashed border-slate-500" : isSel ? "border-amber-500" : "border-blue-600";
+              const labelBg = lock ? "bg-slate-600" : isSel ? "bg-amber-600" : "bg-blue-700";
               return (
-                <div key={id} className={"pointer-events-none absolute border " + (selected === id ? "border-amber-500" : "border-blue-600")} style={{
+                <div key={id} className={"pointer-events-none absolute border " + borderClass} style={{
                   left: box.x / pageW * 100 + "%", top: box.y / pageH * 100 + "%", width: box.w / pageW * 100 + "%", height: box.h / pageH * 100 + "%",
                 }}>
-                  <button type="button" aria-label={"Mover " + elementNames[id]} aria-pressed={selected === id}
-                    className={"pointer-events-auto absolute -top-4 left-0 cursor-move touch-none whitespace-nowrap px-1 text-[10px] text-white " + (selected === id ? "bg-amber-600" : "bg-blue-700")}
-                    onClick={() => setSelected(id)}
-                    onPointerDown={(e) => { setSelected(id); start(e, id, false); }} onPointerMove={move} onPointerUp={finish} onPointerCancel={() => { drag.current = null; setMoving(undefined); }}>{elementNames[id]}</button>
-                  <button type="button" aria-label={"Redimensionar " + elementNames[id]}
-                    className="pointer-events-auto absolute -bottom-1 -right-1 size-3 cursor-nwse-resize touch-none rounded-sm border border-white bg-blue-700"
-                    onPointerDown={(e) => { setSelected(id); start(e, id, true); }} onPointerMove={move} onPointerUp={finish} onPointerCancel={() => { drag.current = null; setMoving(undefined); }} />
+                  <button type="button" aria-label={(lock ? "Travado: " : "Mover ") + elementNames[id]} aria-pressed={isSel}
+                    className={"pointer-events-auto absolute -top-4 left-0 touch-none whitespace-nowrap px-1 text-[10px] text-white " + (lock ? "cursor-not-allowed" : "cursor-move") + " " + labelBg}
+                    onClick={(e) => toggleSelect(id, e.shiftKey)}
+                    onPointerDown={(e) => { if (!lock && !e.shiftKey && !isSel) setSelected([id]); start(e, id, false); }} onPointerMove={move} onPointerUp={finish} onPointerCancel={() => { drag.current = null; setMoving(undefined); }}>{lock ? "🔒 " : ""}{elementNames[id]}</button>
+                  {!lock && (
+                    <button type="button" aria-label={"Redimensionar " + elementNames[id]}
+                      className="pointer-events-auto absolute -bottom-1 -right-1 size-3 cursor-nwse-resize touch-none rounded-sm border border-white bg-blue-700"
+                      onPointerDown={(e) => { if (!isSel) setSelected([id]); start(e, id, true); }} onPointerMove={move} onPointerUp={finish} onPointerCancel={() => { drag.current = null; setMoving(undefined); }} />
+                  )}
                 </div>
               );
             })}
