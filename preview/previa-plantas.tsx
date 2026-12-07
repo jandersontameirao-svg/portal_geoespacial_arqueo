@@ -239,6 +239,7 @@ export default function PreviewPlants({projectId}:{projectId:number}) {
             <rect width={w} height={h} fill="white"/>
             <rect x={8} y={8} width={w-16} height={h-16} fill="none" stroke="#253330" strokeWidth={.4}/>
             <clipPath id={"plant-frame-"+projectId}><rect x={8} y={8} width={w-16} height={h-50}/></clipPath>
+            {(plant.images??[]).filter(item=>item.role==="background"&&!hidden.includes(item.layer)).map(item=><image key={item.id} href={item.data} x={item.x} y={item.y} width={item.width} height={item.height} opacity={item.opacity} preserveAspectRatio="xMidYMid meet"/>)}
             <g clipPath={"url(#plant-frame-"+projectId+")"} fontFamily="sans-serif">
               {plant.entities.map((e,i)=>{
                 if(hidden.includes(e.layer))return null;
@@ -254,11 +255,12 @@ export default function PreviewPlants({projectId}:{projectId:number}) {
             </g>
             <g fontFamily="sans-serif" fill="#203d37">
               <path d={"M8 "+(h-42)+"H"+(w-8)} stroke="#253330" strokeWidth={.4}/>
+              {plant.images?.some(item=>item.role==="background")&&<text x={13} y={h-38} fontSize={2.4}>Imagem de referência sem vínculo de escala ao desenho fictício · Satélite Esri / comunidade GIS</text>}
               <text x={13} y={h-32} fontSize={4.1} fontWeight="bold">{plant.title}</text>
               <text x={13} y={h-23} fontSize={3.4}>{plant.paper} · 1:{plant.scale} · {origin?"SIRGAS 2000 / UTM "+origin.zone+(origin.south?"S":"N"):"Coordenadas locais"}</text>
               <text x={13} y={h-15} fontSize={3.4}>Responsável: {plant.author||"________________"} · {version?"V"+version:"rascunho"}</text>
             </g>
-            {(plant.images??[]).filter(item=>!hidden.includes(item.layer)).map(item=><image key={item.id} href={item.data} x={item.x} y={item.y} width={item.width} height={item.height} opacity={item.opacity} preserveAspectRatio="xMidYMid meet" style={{cursor:"move",touchAction:"none"}} onPointerDown={e=>{e.preventDefault();e.currentTarget.setPointerCapture(e.pointerId);setImageId(item.id);imageDrag.current={id:item.id,px:e.clientX,py:e.clientY,x:item.x,y:item.y};}} onPointerMove={e=>{const drag=imageDrag.current;if(!drag||drag.id!==item.id||!svg.current)return;const rect=svg.current.getBoundingClientRect();moveImage(item.id,{x:drag.x+(e.clientX-drag.px)*w/rect.width,y:drag.y+(e.clientY-drag.py)*h/rect.height});}} onPointerUp={()=>{imageDrag.current=null;}} onPointerCancel={()=>{imageDrag.current=null;}} />)}
+            {(plant.images??[]).filter(item=>item.role!=="background"&&!hidden.includes(item.layer)).map(item=><image key={item.id} href={item.data} x={item.x} y={item.y} width={item.width} height={item.height} opacity={item.opacity} preserveAspectRatio="xMidYMid meet" style={{cursor:"move",touchAction:"none"}} onPointerDown={e=>{e.preventDefault();e.currentTarget.setPointerCapture(e.pointerId);setImageId(item.id);imageDrag.current={id:item.id,px:e.clientX,py:e.clientY,x:item.x,y:item.y};}} onPointerMove={e=>{const drag=imageDrag.current;if(!drag||drag.id!==item.id||!svg.current)return;const rect=svg.current.getBoundingClientRect();moveImage(item.id,{x:drag.x+(e.clientX-drag.px)*w/rect.width,y:drag.y+(e.clientY-drag.py)*h/rect.height});}} onPointerUp={()=>{imageDrag.current=null;}} onPointerCancel={()=>{imageDrag.current=null;}} />)}
           </svg>
         </div>
       </div>
