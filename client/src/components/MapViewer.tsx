@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Loader2, Maximize2, X, ZoomIn, ZoomOut } from "lucide-react";
 import { toast } from "sonner";
 import { DEFAULT_BASEMAP } from "@/lib/basemaps";
+import { WORLD_BOUNDS, WORLD_TILE_OPTIONS, worldMinZoom } from "@/lib/world-map-policy";
 import {
   createSafeKmlPopup,
   extractKmlFromKmz,
@@ -67,18 +68,28 @@ export default function MapViewer({
 
     const requestGeneration = ++requestGenerationRef.current;
     const controller = new AbortController();
+    const worldBounds = L.latLngBounds(WORLD_BOUNDS);
     const map = L.map(container, {
       center: [-15.7801, -47.9292],
       zoom: 4,
       zoomControl: false,
+      worldCopyJump: false,
+      maxBounds: worldBounds,
+      maxBoundsViscosity: 1,
     });
     mapRef.current = map;
+    // Mantém um único mundo (sem repetição horizontal nem faixas vazias no zoom
+    // mínimo); o zoom mínimo acompanha a largura do contêiner.
+    const applyWorldPolicy = () => map.setMinZoom(worldMinZoom(map.getSize().x));
+    applyWorldPolicy();
+    map.on("resize", applyWorldPolicy);
     loadedFeaturesRef.current = L.featureGroup().addTo(map);
 
     L.tileLayer(DEFAULT_BASEMAP.url!, {
       attribution: DEFAULT_BASEMAP.attribution,
       maxZoom: DEFAULT_BASEMAP.maxZoom ?? 19,
       crossOrigin: DEFAULT_BASEMAP.crossOrigin,
+      ...WORLD_TILE_OPTIONS,
     }).addTo(map);
     L.control.zoom({ position: "topright" }).addTo(map);
 

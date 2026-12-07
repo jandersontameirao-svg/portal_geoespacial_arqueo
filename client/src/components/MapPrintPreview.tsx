@@ -17,6 +17,7 @@ import {
   Eye,
   Loader2,
   Printer,
+  RotateCw,
   Save,
 } from "lucide-react";
 import { trpc } from "@/lib/trpc";
@@ -619,10 +620,16 @@ export default function MapPrintPreview({
             >
               {isCapturing ? (
                 <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+              ) : visibleError ? (
+                <RotateCw className="mr-2 h-4 w-4" />
               ) : (
                 <Eye className="mr-2 h-4 w-4" />
               )}
-              Pré-visualizar
+              {isCapturing
+                ? "Pré-visualizar"
+                : visibleError
+                  ? "Tentar novamente"
+                  : "Pré-visualizar"}
             </Button>
             <Button
               type="button"

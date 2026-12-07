@@ -18,7 +18,7 @@ export function classifyAtenaChatCommand(rawText: string): AtenaChatIntent {
   const text = normalize(rawText);
   if (!text || text.length > 2000) return { kind: "unsupported" };
   if (/https?:\/\/|javascript:|data:|\b(eval|curl|wget|sudo|fetch|select\s+\*|drop\s+table)\b|[`;{}]|\/api\//.test(text)) return { kind: "unsupported" };
-  if (/\b(ajuda|o que voce pode fazer|o que voce consegue fazer|comandos disponiveis|como funciona a atena)\b/.test(text)) return { kind: "help" };
+  if (/\b(ajuda|ajude|me ajuda|o que voce (pode|consegue|sabe) (fazer|usar)|comandos disponiveis|como funciona a atena|o que a atena (faz|pode fazer)|para que (voce|a atena) serve|quais (sao )?(as )?(suas )?ferramentas|que ferramentas|quais ferramentas (voce|a atena)|suas (capacidades|funcoes|funcionalidades)|o que e possivel fazer|o que da para fazer)\b/.test(text)) return { kind: "help" };
   if (/\b(meus projetos|listar projetos|liste projetos|mostrar projetos|mostre projetos|quais projetos|projetos disponiveis)\b/.test(text) || /^projetos?$/.test(text)) return { kind: "list_projects" };
   if (/\b(gerar mapa por modelo|mapa por modelo|gerar mapa tecnico|gerar pdf|exportar mapa|prospeccao)\b/.test(text)) return { kind: "advanced_gis" };
   if (/^criar planta\b/.test(text)) {

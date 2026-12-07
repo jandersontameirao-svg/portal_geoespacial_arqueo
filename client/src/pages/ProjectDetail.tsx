@@ -213,7 +213,12 @@ export default function ProjectDetail() {
               </Link>
             </Button>
             {canEdit && (
-              <Button variant="outline" className="gap-2">
+              <Button
+                variant="outline"
+                className="gap-2"
+                onClick={() => handleTabChange("overview")}
+                title="Abrir Visão Geral do projeto"
+              >
                 <Settings className="w-4 h-4" />
                 Configurações
               </Button>
