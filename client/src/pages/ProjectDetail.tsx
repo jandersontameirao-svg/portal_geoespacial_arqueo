@@ -205,6 +205,13 @@ export default function ProjectDetail() {
             <div className="flex shrink-0 flex-wrap items-center gap-2">
               {/* A Atena tem um único ponto de entrada: o assistente flutuante no
                   canto inferior direito (presente em todo o app). */}
+            {/* D04 — retorno claro ao mapa geral (navegação contextual da prévia). */}
+            <Button variant="outline" className="gap-2" asChild>
+              <Link href="/">
+                <Map className="w-4 h-4" />
+                Ver no mapa geral
+              </Link>
+            </Button>
             {canEdit && (
               <Button variant="outline" className="gap-2">
                 <Settings className="w-4 h-4" />

@@ -5,10 +5,15 @@
  */
 import { z } from "zod";
 import { router, protectedProcedure } from "./_core/trpc";
-import { ibgeDataAvailability, isIbgeLayerId, readIbgeLayer } from "./ibgeLocalService";
+import { ibgeDataAvailability, isIbgeLayerId, readIbgeLayer, searchIbgeByName } from "./ibgeLocalService";
 
 export const ibgeLocalRouter = router({
   availability: protectedProcedure.query(() => ibgeDataAvailability()),
+
+  // D02 — Busca por cidades e localidades pelo nome, enquadrando no mapa.
+  search: protectedProcedure
+    .input(z.object({ query: z.string().min(2).max(120) }))
+    .query(({ input }) => searchIbgeByName(input.query)),
 
   layer: protectedProcedure
     .input(z.object({

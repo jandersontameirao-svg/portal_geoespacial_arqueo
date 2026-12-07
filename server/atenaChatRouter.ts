@@ -12,43 +12,50 @@ import { getDb, createAuditLog } from "./db";
 import { atenaChatMessages, atenaMemories, observacoes } from "../drizzle/schema";
 import { isLLMConfigured } from "./_core/llm";
 import { askAtena, ATENA_MEMORY_CATEGORIES } from "./atena/assistant";
+import { requireProjectAccess } from "./projectAccess";
 
 const OBS_CATEGORIAS = ["reclamacao", "melhoria", "bug", "caracteristica"] as const;
 
 export const atenaChatRouter = router({
   status: protectedProcedure.query(() => ({ configured: isLLMConfigured() })),
 
-  history: protectedProcedure.query(async () => {
-    const db = await getDb();
-    if (!db) return [];
-    return db
-      .select()
-      .from(atenaChatMessages)
-      .where(isNull(atenaChatMessages.projectId))
-      .orderBy(asc(atenaChatMessages.createdAt))
-      .limit(200);
-  }),
+  history: protectedProcedure
+    .input(z.object({ projectId: z.number().int().positive().optional() }).optional())
+    .query(async ({ ctx, input }) => {
+      const db = await getDb();
+      if (!db) return [];
+      const projectId = input?.projectId;
+      if (projectId) await requireProjectAccess(projectId, ctx.user);
+      return db
+        .select()
+        .from(atenaChatMessages)
+        .where(projectId ? eq(atenaChatMessages.projectId, projectId) : isNull(atenaChatMessages.projectId))
+        .orderBy(asc(atenaChatMessages.createdAt))
+        .limit(200);
+    }),
 
   chat: protectedProcedure
-    .input(z.object({ message: z.string().trim().min(1).max(4000) }))
+    .input(z.object({ message: z.string().trim().min(1).max(4000), projectId: z.number().int().positive().optional() }))
     .mutation(async ({ ctx, input }) => {
       if (!isLLMConfigured()) {
         throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Provedor de IA não configurado neste ambiente." });
       }
       const db = await getDb();
       if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Banco indisponível." });
+      const projectId = input.projectId ?? null;
+      if (projectId) await requireProjectAccess(projectId, ctx.user);
 
-      // Histórico recente para dar continuidade à conversa.
+      // Histórico recente para dar continuidade à conversa (por projeto ou geral).
       const recent = await db
         .select({ role: atenaChatMessages.role, content: atenaChatMessages.content })
         .from(atenaChatMessages)
-        .where(isNull(atenaChatMessages.projectId))
+        .where(projectId ? eq(atenaChatMessages.projectId, projectId) : isNull(atenaChatMessages.projectId))
         .orderBy(desc(atenaChatMessages.createdAt))
         .limit(10);
       const history = recent.reverse() as Array<{ role: "user" | "assistant"; content: string }>;
 
       await db.insert(atenaChatMessages).values({
-        projectId: null,
+        projectId,
         role: "user",
         content: input.message,
         autorId: ctx.user.id,
@@ -57,13 +64,13 @@ export const atenaChatRouter = router({
 
       let reply;
       try {
-        reply = await askAtena({ message: input.message, history });
+        reply = await askAtena({ message: input.message, history, projectId: projectId ?? undefined });
       } catch (error) {
         throw new TRPCError({ code: "BAD_GATEWAY", message: error instanceof Error ? error.message : "Falha ao consultar a IA." });
       }
 
       const [assistantRow] = await db.insert(atenaChatMessages).values({
-        projectId: null,
+        projectId,
         role: "assistant",
         content: reply.resposta,
         autorId: null,

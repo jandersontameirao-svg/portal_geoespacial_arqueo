@@ -8,6 +8,8 @@ import { getDb } from "./db";
 import { layers, userLayerVisibility } from "../drizzle/schema";
 import { requireProjectAccess, requireProjectEditor } from "./projectAccess";
 import { effectiveVisibility, wouldCreateCycle, type LayerNode } from "./layerTree";
+import { vectorFeaturesFromLayer } from "./vectorLayerPromotion";
+import { exportVector, isVectorExportFormat, VectorExportError } from "./vectorExportService";
 
 type Database = NonNullable<Awaited<ReturnType<typeof getDb>>>;
 type QueryDatabase = Omit<ReturnType<typeof drizzle>, "$client">;
@@ -168,4 +170,26 @@ export const layersRouter = router({
       return { success: true };
     });
   }),
+
+  // D12 — Exporta uma camada vetorial em formatos GIS alternativos (GeoJSON,
+  // KML, Shapefile ZIP, GPX), expondo o vectorExportService já existente. O
+  // arquivo original continua disponível pela aba Arquivos; aqui é conversão.
+  export: protectedProcedure
+    .input(z.object({ projectId: idInput, id: idInput, format: z.string().trim().min(1).max(20) }))
+    .mutation(async ({ ctx, input }) => {
+      await requireProjectAccess(input.projectId, ctx.user);
+      if (!isVectorExportFormat(input.format)) throw new TRPCError({ code: "BAD_REQUEST", message: "Formato de exportação não suportado." });
+      const rows = await loadProjectLayers(input.projectId);
+      const layer = rows.find((r) => r.id === input.id && !r.isGroup);
+      if (!layer) throw new TRPCError({ code: "NOT_FOUND", message: "Camada não encontrada." });
+      const features = vectorFeaturesFromLayer(layer.layerData);
+      if (!features.length) throw new TRPCError({ code: "BAD_REQUEST", message: "A camada não tem geometrias vetoriais para exportar." });
+      try {
+        const result = await exportVector(layer.name || "camada", { type: "FeatureCollection", features }, input.format);
+        return { filename: result.name, mimeType: result.type, base64: result.body.toString("base64") };
+      } catch (error) {
+        if (error instanceof VectorExportError) throw new TRPCError({ code: "BAD_REQUEST", message: error.message });
+        throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Falha ao exportar a camada." });
+      }
+    }),
 });

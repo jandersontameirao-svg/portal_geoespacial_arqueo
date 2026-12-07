@@ -78,6 +78,83 @@ function loadLayer(id: string): IndexedFeature[] {
   return features;
 }
 
+export type IbgeSearchHit = {
+  key: string;
+  nome: string;
+  uf?: string;
+  codigo?: string;
+  tipo: "Estado" | "Município" | "Localidade";
+  lat: number;
+  lng: number;
+  zoom: number;
+};
+
+const TIPO_POR_CAMADA: Record<string, IbgeSearchHit["tipo"]> = {
+  estados: "Estado",
+  municipios: "Município",
+  localidades: "Localidade",
+};
+
+function semAcento(value: string): string {
+  return value.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
+}
+
+/** Enquadra o objeto pelo tamanho do seu envelope (um único mundo no Web Mercator). */
+function zoomParaBounds([a, b, c, d]: Bounds): number {
+  const span = Math.max(c - a, d - b, 0.01);
+  return Math.min(14, Math.max(4, Math.round(Math.log2(360 / span))));
+}
+
+/**
+ * D02 — Busca por cidades e localidades pelo nome (índice IBGE local).
+ * Aceita "Nome" ou "Nome UF" (ex.: "Caucaia", "São Luís MA"). Sem acento e
+ * sem distinção de caixa. Retorna o centro do envelope e um zoom de enquadramento.
+ * Preserva a disponibilidade: sem os arquivos de malha, responde vazio.
+ */
+export function searchIbgeByName(rawQuery: string, limit = 8): IbgeSearchHit[] {
+  const normalizedFull = semAcento(rawQuery);
+  if (normalizedFull.length < 2) return [];
+  // Separa um possível sufixo de UF (duas letras) para filtrar por estado.
+  const ufMatch = rawQuery.trim().match(/\b([A-Za-z]{2})$/);
+  const ufFilter = ufMatch ? ufMatch[1].toUpperCase() : undefined;
+  const nameQuery = ufFilter
+    ? semAcento(rawQuery.trim().slice(0, -2))
+    : normalizedFull;
+  if (nameQuery.length < 2) return [];
+
+  const hits: Array<IbgeSearchHit & { rank: number }> = [];
+  for (const id of ["municipios", "localidades", "estados"]) {
+    for (const { feature, bounds } of loadLayer(id)) {
+      const p = feature.properties ?? {};
+      const nome: string | undefined = p.nome;
+      if (!nome) continue;
+      const uf: string | undefined = p.uf;
+      if (ufFilter && uf && uf.toUpperCase() !== ufFilter) continue;
+      const alvo = semAcento(nome);
+      const rank = alvo === nameQuery ? 0 : alvo.startsWith(nameQuery) ? 1 : alvo.includes(nameQuery) ? 2 : -1;
+      if (rank < 0) continue;
+      const [a, b, c, d] = bounds;
+      if (![a, b, c, d].every(Number.isFinite)) continue;
+      const rotulo = p.rotulo as [number, number] | undefined;
+      const lng = rotulo ? rotulo[0] : (a + c) / 2;
+      const lat = rotulo ? rotulo[1] : (b + d) / 2;
+      hits.push({
+        key: `ibge-${id}-${p.codigo ?? nome}`,
+        nome,
+        uf,
+        codigo: p.codigo != null ? String(p.codigo) : undefined,
+        tipo: TIPO_POR_CAMADA[id],
+        lat,
+        lng,
+        zoom: zoomParaBounds(bounds),
+        rank,
+      });
+    }
+  }
+  hits.sort((x, y) => x.rank - y.rank || x.nome.localeCompare(y.nome, "pt-BR"));
+  return hits.slice(0, limit).map(({ rank: _rank, ...hit }) => hit);
+}
+
 /** Feições de uma malha dentro da vista (bbox) e, opcional, de uma área do projeto. */
 export function readIbgeLayer(id: string, bbox: string, projectBox: string | null = null) {
   if (!isIbgeLayerId(id)) return undefined;

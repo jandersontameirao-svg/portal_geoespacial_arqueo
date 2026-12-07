@@ -55,15 +55,19 @@ function SourceRow({
 }) {
   const utils = trpc.useUtils();
   const [catalog, setCatalog] = useState<Child[] | "loading" | "error" | null>(null);
+  // D13 — guarda o diagnóstico de origem (TLS/DNS/403/timeout) para exibir.
+  const [originError, setOriginError] = useState<string>("");
   const selected = (source.layer ?? "").split(",").map((s) => s.trim()).filter(Boolean);
 
   async function load() {
     if (catalog) return;
     setCatalog("loading");
+    setOriginError("");
     try {
       const items = await utils.connections.discover.fetch({ id: source.id });
       setCatalog(items.length ? items : "error");
-    } catch {
+    } catch (error) {
+      setOriginError(error instanceof Error ? error.message : "");
       setCatalog("error");
     }
   }
@@ -90,7 +94,11 @@ function SourceRow({
       </summary>
       {catalog === "loading" && <p className="ml-6 py-1 text-[11px] text-slate-500">Carregando subcamadas…</p>}
       {catalog === "error" && merged.length === 0 && (
-        <p className="ml-6 py-1 text-[11px] text-slate-500">Catálogo indisponível — a fonte segue utilizável inteira pelo check acima.</p>
+        <p className={`ml-6 py-1 text-[11px] ${originError ? "text-amber-700" : "text-slate-500"}`}>
+          {originError
+            ? `${originError} A fonte segue utilizável inteira pelo check acima.`
+            : "Catálogo indisponível — a fonte segue utilizável inteira pelo check acima."}
+        </p>
       )}
       {merged.map((child) => (
         <label key={child.id} className="ml-6 flex cursor-pointer items-center gap-2 px-1 py-0.5">

@@ -44,13 +44,27 @@ export function shouldIgnoreMapPrintElement(element: Element): boolean {
   return Boolean(element.closest(EXCLUDED_CONTROLS));
 }
 
-function makeGuard(signal: AbortSignal | undefined, timeoutMs: number) {
+/** Human-readable stage the capture is in, for actionable timeout diagnostics. */
+interface StageTracker {
+  /** Current stage label, e.g. "aguardando tiles do mapa". */
+  current: string;
+  /** Optional detail about what specifically is pending (URLs, counts). */
+  detail: string;
+}
+
+function makeGuard(signal: AbortSignal | undefined, timeoutMs: number, stage: StageTracker) {
   const controller = new AbortController();
   const abort = () => controller.abort(new DOMException("Captura cancelada.", "AbortError"));
   if (signal?.aborted) abort();
   else signal?.addEventListener("abort", abort, { once: true });
-  const timer = setTimeout(() => controller.abort(new MapPrintCaptureError("TIMEOUT",
-    "Tempo limite da captura excedido. Aguarde as camadas carregarem e tente novamente.")), timeoutMs);
+  const timer = setTimeout(() => {
+    // Instrumentação: nomear a etapa e o recurso que travou, em vez de um
+    // "tempo limite" cego. Não aumenta o limite nem gera captura parcial.
+    const where = stage.detail ? `${stage.current} (${stage.detail})` : stage.current;
+    controller.abort(new MapPrintCaptureError("TIMEOUT",
+      `Tempo limite da captura excedido na etapa: ${where}. ` +
+      "Aguarde as camadas carregarem e tente novamente; nenhuma captura parcial foi gerada."));
+  }, timeoutMs);
   return {
     signal: controller.signal,
     stop(reason: Error) { if (!controller.signal.aborted) controller.abort(reason); },
@@ -490,7 +504,9 @@ function normalizeCloneColors(document: Document, root: HTMLElement): void {
 export async function captureMapSnapshot(map: L.Map, options: CaptureMapSnapshotOptions = {}): Promise<MapPrintSnapshot> {
   const timeoutMs = options.timeoutMs ?? 20_000;
   if (!Number.isFinite(timeoutMs) || timeoutMs < 1 || timeoutMs > 60_000) fail("TIMEOUT_OPTION", "O tempo limite deve estar entre 1 e 60000 ms.");
-  const guard = makeGuard(options.signal, timeoutMs);
+  const stage: StageTracker = { current: "inicialização", detail: "" };
+  const setStage = (current: string, detail = "") => { stage.current = current; stage.detail = detail; };
+  const guard = makeGuard(options.signal, timeoutMs, stage);
   let observer: MutationObserver | undefined;
   let frame: HTMLIFrameElement | null = null;
   let mapListenerAttached = false;
@@ -528,7 +544,21 @@ export async function captureMapSnapshot(map: L.Map, options: CaptureMapSnapshot
     await delay(guard, 80); checkStable();
     // isLoading() covers offscreen keepBuffer tiles too. For registered grids,
     // wait only for the current viewport, including CSS-hidden pending images.
+    const describePending = (
+      loading: boolean,
+      pendingImages: HTMLImageElement[],
+    ): string => {
+      const parts: string[] = [];
+      if (loading) parts.push("tiles de camadas ainda carregando");
+      if (pendingImages.length) {
+        const sample = pendingImages.slice(0, 3)
+          .map(image => (image.currentSrc || image.src || "img").slice(0, 120));
+        parts.push(`${pendingImages.length} imagem(ns) externa(s) sem concluir: ${sample.join(", ")}`);
+      }
+      return parts.join("; ");
+    };
     const waitForResources = async () => {
+      setStage("aguardando tiles e imagens do mapa");
       while (true) {
         guard.check(); checkStable();
         const tiles = inspectMapPrintTiles(map);
@@ -539,15 +569,20 @@ export async function captureMapSnapshot(map: L.Map, options: CaptureMapSnapshot
         });
         const images = Array.from(container.querySelectorAll("img"))
           .filter(image => !tiles.managedImages.has(image) && visible(image, container));
-        if (!loading && images.every(image => image.complete)) return tiles;
+        const pendingImages = images.filter(image => !image.complete);
+        if (!loading && pendingImages.length === 0) return tiles;
+        // Mantém atualizado o que está travando, para o diagnóstico de timeout.
+        stage.detail = describePending(loading, pendingImages);
         await delay(guard, 50);
       }
     };
     await waitForResources();
+    setStage("aguardando fontes (document.fonts.ready)");
     if (container.ownerDocument.fonts?.ready) await guard.wait(container.ownerDocument.fonts.ready);
     checkStable();
     // From this point even geometry/style changes without a bounds change invalidate
     // capture. Tile fade-in is allowed to settle before this strict freeze.
+    setStage("estabilização da vista");
     await delay(guard, 250); checkStable();
     const tiles = await waitForResources();
     const checkTiles = () => {
@@ -562,6 +597,7 @@ export async function captureMapSnapshot(map: L.Map, options: CaptureMapSnapshot
       } catch (error) { guard.stop(error as Error); }
     });
     observer.observe(container, { attributes: true, childList: true, characterData: true, subtree: true });
+    setStage("preparando recursos (imagens, fundos, SVG)");
     const resources = await prepareResources(container, guard, checkStable, tiles);
     checkStable(); checkTiles();
     const attributions = readAttributions(map, container.ownerDocument);
@@ -585,6 +621,7 @@ export async function captureMapSnapshot(map: L.Map, options: CaptureMapSnapshot
     // drops ignored nodes while cloning, so a filtered tree must be matched.
     const included = originals.filter(element => !ignoreElement(element));
     const originalIndexes = new Map(originals.map((element, index) => [element, index]));
+    setStage("renderização final (html2canvas + normalização de cores)");
     const render = html2canvas(container, {
       scale: 1, width, height, useCORS: true, allowTaint: false,
       backgroundColor: null, logging: false, imageTimeout: Math.min(timeoutMs, 10_000),

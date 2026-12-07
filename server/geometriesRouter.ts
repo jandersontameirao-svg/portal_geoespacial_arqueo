@@ -8,6 +8,7 @@ import { and, eq } from "drizzle-orm";
 import { geometries } from "../drizzle/schema";
 import { loadLayerNodesForUser, requireLeafLayer } from "./layersRouter";
 import { effectiveVisibility } from "./layerTree";
+import { exportVector, isVectorExportFormat, VectorExportError } from "./vectorExportService";
 import { accessibleProjectIds, getSafeProjectSelection } from "./projectSelectionRouter";
 import {
   storedPolygonToGeoJSON,
@@ -270,6 +271,31 @@ export const geometriesRouter = router({
       }
       kml += "</Document>\n</kml>";
       return { data: kml, filename: `geometrias_projeto_${projectIds[0]}_${Date.now()}.kml` };
+    }),
+
+  // D12 — Exporta geometrias do projeto em formatos GIS alternativos (GeoJSON,
+  // KML, Shapefile ZIP, GPX) reusando o vectorExportService. Devolve base64,
+  // para os formatos binários (Shapefile). GPX só aceita pontos/linhas.
+  exportFormats: protectedProcedure
+    .input(z.object({ geometryIds: z.array(z.number()).min(1).max(500), format: z.string().trim().min(1).max(20) }))
+    .mutation(async ({ input, ctx }) => {
+      if (!isVectorExportFormat(input.format)) throw new TRPCError({ code: "BAD_REQUEST", message: "Formato de exportação não suportado." });
+      const rows = await Promise.all(input.geometryIds.map((id) => getGeometryOrThrow(id)));
+      const projectIds = Array.from(new Set(rows.map((geometry) => geometry.projectId)));
+      if (projectIds.length !== 1) throw new TRPCError({ code: "BAD_REQUEST", message: "Exporte geometrias de um único projeto por vez" });
+      await requireProjectAccess(projectIds[0], ctx.user);
+      const features = rows.map((geometry) => ({
+        type: "Feature" as const,
+        properties: { name: geometry.name, description: geometry.description, color: geometry.color },
+        geometry: asGeoJsonGeometry(geometry.type as GeometryType, parseAndValidateCoordinates(geometry.type as GeometryType, geometry.coordinates)),
+      }));
+      try {
+        const result = await exportVector(`geometrias_projeto_${projectIds[0]}`, { type: "FeatureCollection", features }, input.format);
+        return { filename: result.name, mimeType: result.type, base64: result.body.toString("base64") };
+      } catch (error) {
+        if (error instanceof VectorExportError) throw new TRPCError({ code: "BAD_REQUEST", message: error.message });
+        throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Falha ao exportar as geometrias." });
+      }
     }),
 
   importBatch: protectedProcedure

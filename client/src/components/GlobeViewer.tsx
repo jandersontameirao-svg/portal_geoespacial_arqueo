@@ -11,6 +11,7 @@ import {
   FeatureGroup,
   GeoJSON,
   useMapEvents,
+  useMap,
 } from "react-leaflet";
 import "leaflet-draw/dist/leaflet.draw.css";
 import { Button } from "./ui/button";
@@ -55,6 +56,7 @@ import MapPrintPreview from "./MapPrintPreview";
 import { captureMapSnapshot } from "@/lib/captureMapSnapshot";
 import { assertIndeMapPrintReady } from "@/lib/indeMapPrintGuard";
 import { DEFAULT_BASEMAP, SELECTABLE_BASEMAPS } from "@/lib/basemaps";
+import { WORLD_BOUNDS, WORLD_TILE_OPTIONS, worldMinZoom } from "@/lib/world-map-policy";
 import LeafletDrawControl from "./LeafletDrawControl";
 import GlobalMapPanels from "./GlobalMapPanels";
 import { BaseLayerMapOverlays } from "./BaseLayersPanel";
@@ -152,6 +154,27 @@ function MapViewSync({
       map.setView(center, zoom);
     }
   }, [map, center[0], center[1], zoom]);
+  return null;
+}
+
+// D01 — Mundo único e navegação global (porte da política mundial da prévia).
+// Mantém um único mundo no Web Mercator: limita a extensão (maxBounds) e calcula
+// o zoom mínimo pela largura do contêiner, sem restringir a busca fora do Brasil.
+function WorldMapPolicy() {
+  const map = useMap();
+  useEffect(() => {
+    const bounds = L.latLngBounds(WORLD_BOUNDS);
+    const apply = () => {
+      const width = map.getSize().x;
+      map.setMinZoom(worldMinZoom(width));
+      map.setMaxBounds(bounds);
+    };
+    map.options.worldCopyJump = false;
+    map.options.maxBoundsViscosity = 1;
+    apply();
+    map.on("resize", apply);
+    return () => { map.off("resize", apply); };
+  }, [map]);
   return null;
 }
 
@@ -375,6 +398,9 @@ export default function GlobeViewer({
   const selectionMutation = trpc.projectSelection.set.useMutation();
   const disableConnections = trpc.connections.disableAll.useMutation();
   const clearingMap = disableConnections.isPending || selectionMutation.isPending;
+  // D03 — "Limpar mapa" precisa zerar também o estado local dos providers de
+  // visualização (ex.: camadas IBGE), não só conexões e seleção de projetos.
+  const [clearSignal, setClearSignal] = useState(0);
   const clearMainMap = async () => {
     try {
       await disableConnections.mutateAsync();
@@ -383,6 +409,9 @@ export default function GlobeViewer({
         utils.connections.list.invalidate(),
         utils.projectSelection.get.invalidate(),
       ]);
+      // Zera overlays pessoais (IBGE e demais providers locais) somente após o
+      // reset remoto ter concluído, para ficar apenas a base no mapa.
+      setClearSignal(signal => signal + 1);
     } catch { /* o mapa permanece como está se o reset falhar */ }
   };
   const [selectingIntersecting, setSelectingIntersecting] = useState(false);
@@ -750,6 +779,7 @@ export default function GlobeViewer({
               setMapZoom(zoom);
             }}
           />
+          <WorldMapPolicy />
           <TileLayer
             key={activeBasemap.id}
             attribution={activeBasemap.attribution}
@@ -757,13 +787,15 @@ export default function GlobeViewer({
             crossOrigin={activeBasemap.crossOrigin}
             minNativeZoom={activeBasemap.minZoom}
             maxNativeZoom={activeBasemap.maxZoom}
+            noWrap={WORLD_TILE_OPTIONS.noWrap}
+            bounds={WORLD_BOUNDS}
           />
           <BaseLayerMapOverlays />
           {/* Camadas externas (ex.: arquivos abertos do Acervo SharePoint) */}
           <ExternalMapLayers />
           <ConnectionWmsLayers />
           <ArcGisRestLayers />
-          <IbgeLocalLayers />
+          <IbgeLocalLayers clearSignal={clearSignal} />
           <IphanSitesLayer projectId={projectId} />
           <ConnectionLayersControl />
           <WmsFeatureInfo />
