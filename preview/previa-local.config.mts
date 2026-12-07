@@ -1,3 +1,4 @@
+import { reviewedProduct } from "./previa-atena-produtos.mts";
 import { atlasKnowledge } from "./previa-atena-conhecimento.mts";
 import config from "./previa-geoportal/vite.local-visual.config";
 import { download, downloadVector, projectSearchEntries, workflow } from "./previa-local-fluxos.mts";
@@ -29,6 +30,7 @@ function indexPlaces() {
 const user = { id: 1, name: "Usuário de demonstração", email: "demo@example.invalid", role: "admin", createdAt: date };
 const responses: Record<string, unknown> = {
   "auth.me": user,
+  "atena.status": { ai: {configured:false}, mode:"preview-tools" },
   "admin.listUsers": [user],
   "users.list": [user],
   "admin.getMetrics": { totalUsers: 1, totalProjects: 1, totalFiles: 0, recentActivity: [] },
@@ -98,9 +100,21 @@ const demoApi = {
   const localAtena = async (method: "previewPlan" | "previewRun", id: number, text: string) => {
     let knowledge = [];
     try { knowledge = JSON.parse(localStorage.getItem("geoportal-atena-knowledge-preview-v1") || "[]").filter((record:any) => record.reviewStatus === "revisado"); } catch { /* No knowledge means existing defaults. */ }
+    let projectInformation:any = {};
+    try {
+      const saved=JSON.parse(localStorage.getItem("geoportal-project-information-v1:"+id)||"{}");
+      projectInformation={company:saved.company,client:saved.client,manager:saved.manager};
+      for(const key of ["companyLogo","clientLogo"]) {
+        if(!saved[key])continue;
+        const bitmap=await createImageBitmap(await (await fetch(saved[key])).blob());
+        const ratio=Math.min(1,480/bitmap.width,240/bitmap.height);
+        const canvas=document.createElement("canvas");canvas.width=Math.max(1,Math.round(bitmap.width*ratio));canvas.height=Math.max(1,Math.round(bitmap.height*ratio));
+        canvas.getContext("2d")!.drawImage(bitmap,0,0,canvas.width,canvas.height);bitmap.close();projectInformation[key]=canvas.toDataURL("image/png");
+      }
+    } catch { /* Missing logos are reported by the tool instead of invented. */ }
     const response = await fetch("/api/trpc/atena." + method, {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ json: { projectId: id, text, knowledge, workspace:{tab:workspaceTab,layerId:Number(workspaceParams.get("camada")),modelId:workspaceParams.get("modelo")} } }),
+      body: JSON.stringify({ json: { projectId: id, text, knowledge, projectInformation, workspace:{tab:workspaceTab,layerId:Number(workspaceParams.get("camada")),modelId:workspaceParams.get("modelo")} } }),
     });
     const payload = await response.json();
     if (!response.ok || payload.error) throw new Error(payload.error?.json?.message ?? "Operação indisponível.");
@@ -214,7 +228,7 @@ const demoApi = {
         return;
       }
       const newLocationMap = /^(?:crie|criar|gere|gerar|monte|montar)\\s+(?:(?:um|o)\\s+)?mapa\\s+(?:novo\\s+)?de\\s+localiza[çc][ãa]o\\b/i.test(text.trim());
-      if (/^(?:criar|crie) planta fict[ií]cia/i.test(text.trim()) || newLocationMap || /^(criar camada|cadastrar fonte|ligar fonte|desligar fonte|montar modelo|(?:guardar|consultar)\\\\s+s[ií]tio|(?:criar|crie|gere|gerar)\\s+(?:a\\s+)?(?:ada|aid|aii|ponto|linha|pol[ií]gono))\\b/i.test(text.trim()) ||
+      if (/^(?:crie|criar|gere|gerar|monte|montar)\\s+(?:uma\\s+)?planta\\b/i.test(text.trim()) || /^(?:criar|crie) planta fict[ií]cia/i.test(text.trim()) || newLocationMap || /^(criar camada|cadastrar fonte|ligar fonte|desligar fonte|montar modelo|(?:guardar|consultar)\\\\s+s[ií]tio|(?:criar|crie|gere|gerar)\\s+(?:a\\s+)?(?:ada|aid|aii|ponto|linha|pol[ií]gono))\\b/i.test(text.trim()) ||
         (/\\b(buffer|malha|a2|atlas)\\b/i.test(text) && !/^abrir atlas[.!]?$/i.test(text))) {
         if (!projectId) { await showProjects(); return; }
         const result = await localAtena("previewPlan", projectId, text);
@@ -1111,7 +1125,8 @@ function PreviewDevelopmentsMap({projectId,layerId,basemapUrl}:{projectId:number
         try {
           const operationInput = (batch ? payload[index] : payload)?.json;
           const knowledge = /^atena\.preview(?:Plan|Run)$/.test(method) ? atlasKnowledge(String(operationInput?.text ?? ""), operationInput?.knowledge) : {text:operationInput?.text,used:[]};
-          const data = await workflow(method, operationInput && {...operationInput,text:knowledge.text}, write);
+          const preparedInput=operationInput && {...operationInput,text:knowledge.text};
+          const data = await reviewedProduct(method,preparedInput,workflow) ?? await workflow(method, preparedInput, write);
           if(knowledge.used.length && data && (data.summary || data.studioUrl)) {
             const provenance = " Conhecimento revisado consultado: " + knowledge.used.map(item=>item.title).join("; ") + ".";
             data.knowledgeUsed=knowledge.used;
@@ -1134,3 +1149,4 @@ export default {
   ...config,
   plugins: [...(config.plugins ?? []), demoApi],
 };
+
