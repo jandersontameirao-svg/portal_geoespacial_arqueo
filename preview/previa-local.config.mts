@@ -1,3 +1,4 @@
+import { atlasKnowledge } from "./previa-atena-conhecimento.mts";
 import config from "./previa-geoportal/vite.local-visual.config";
 import { download, downloadVector, projectSearchEntries, workflow } from "./previa-local-fluxos.mts";
 import { rasterArtifact } from "./previa-local-raster.mts";
@@ -95,9 +96,11 @@ const demoApi = {
   const workspaceTab = workspaceParams.get("tab");
   const [previewDownload, setPreviewDownload] = useState<{ projectId: number; url: string; name: string; inline?:boolean } | null>(null);
   const localAtena = async (method: "previewPlan" | "previewRun", id: number, text: string) => {
+    let knowledge = [];
+    try { knowledge = JSON.parse(localStorage.getItem("geoportal-atena-knowledge-preview-v1") || "[]").filter((record:any) => record.reviewStatus === "revisado"); } catch { /* No knowledge means existing defaults. */ }
     const response = await fetch("/api/trpc/atena." + method, {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ json: { projectId: id, text, workspace:{tab:workspaceTab,layerId:Number(workspaceParams.get("camada")),modelId:workspaceParams.get("modelo")} } }),
+      body: JSON.stringify({ json: { projectId: id, text, knowledge, workspace:{tab:workspaceTab,layerId:Number(workspaceParams.get("camada")),modelId:workspaceParams.get("modelo")} } }),
     });
     const payload = await response.json();
     if (!response.ok || payload.error) throw new Error(payload.error?.json?.message ?? "Operação indisponível.");
@@ -1106,7 +1109,15 @@ function PreviewDevelopmentsMap({projectId,layerId,basemapUrl}:{projectId:number
       const results = [];
       for (const [index, method] of methods.entries()) {
         try {
-          const data = await workflow(method, (batch ? payload[index] : payload)?.json, write);
+          const operationInput = (batch ? payload[index] : payload)?.json;
+          const knowledge = /^atena\.preview(?:Plan|Run)$/.test(method) ? atlasKnowledge(String(operationInput?.text ?? ""), operationInput?.knowledge) : {text:operationInput?.text,used:[]};
+          const data = await workflow(method, operationInput && {...operationInput,text:knowledge.text}, write);
+          if(knowledge.used.length && data && (data.summary || data.studioUrl)) {
+            const provenance = " Conhecimento revisado consultado: " + knowledge.used.map(item=>item.title).join("; ") + ".";
+            data.knowledgeUsed=knowledge.used;
+            if(data.summary)data.summary+=provenance;
+            if(data.message)data.message+=provenance;
+          }
           if (write && data === undefined) throw Error("Operação indisponível na prévia local.");
           results.push({ result: { data: { json: data ?? responses[method] ?? [] } } });
         } catch (error: any) {
