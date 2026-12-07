@@ -495,6 +495,19 @@ const demoApi = {
       return 'import { useState as usePreviewNavState } from "react";\n' +
         source
           .replace(/<Link href="\/(?:technical-maps|atlas|files|invitations|gis-uploads)">[\s\S]*?<\/Link>/g, "")
+
+          // Codex: tools expand inside the sidebar, avoiding floating menus over
+          // project forms. Native details supports keyboard, focus and collapse.
+          .replace(/\{\/\* Menu Ferramentas \*\/\}\s*<DropdownMenu>[\s\S]*?<\/DropdownMenu>/, () => `{/* Menu Ferramentas */}
+            <details className="preview-tools-group rounded-lg text-slate-700">
+              <summary data-tour="tools-menu" className="flex cursor-pointer list-none items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium hover:bg-orange-50 [&::-webkit-details-marker]:hidden">
+                <Layers className="h-4 w-4 shrink-0"/>Ferramentas<ChevronDown className="ml-auto h-3 w-3"/>
+              </summary>
+              <div className="ml-5 mt-1 grid gap-1 border-l border-orange-200 pl-2 pb-2">
+                <Link href="/atena"><a className="flex items-start gap-2 rounded-lg px-2 py-2.5 text-sm hover:bg-orange-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-orange-600" aria-current={isActive("/atena") ? "page" : undefined}><Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-orange-600"/><span className="min-w-0"><strong className="block text-xs font-semibold">Atena</strong><span className="mt-0.5 block text-xs text-slate-500">Assistente do Geoportal</span></span></a></Link>
+                <Link href="/base-layers"><a className="flex items-start gap-2 rounded-lg px-2 py-2.5 text-sm hover:bg-orange-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-orange-600" aria-current={isActive("/base-layers") ? "page" : undefined}><Database className="mt-0.5 h-4 w-4 shrink-0 text-orange-600"/><span className="min-w-0"><strong className="block text-xs font-semibold">Gestão e Conexões</strong><span className="mt-0.5 block text-xs text-slate-500">Fontes de dados e camadas</span></span></a></Link>
+              </div>
+            </details>`)
           .replaceAll("Administração", "Configurações")
           .replace("Painel Administrativo", "Configurações do portal")
           .replace("<span>Camadas Base</span>", "<span>Gestão e Conexões</span>")
