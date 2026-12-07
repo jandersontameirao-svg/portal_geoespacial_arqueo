@@ -28,6 +28,9 @@ export default function PreviewPlants({projectId}:{projectId:number}) {
   const [plant,setPlant]=useState<Plant>(initialPlant);
   const [kind,setKind]=useState<Entity["kind"]>("rect");
   const [layer,setLayer]=useState("Implantação");
+  const [newLayer,setNewLayer]=useState("");
+  const [imageId,setImageId]=useState("");
+  const imageDrag=useRef<{id:string;px:number;py:number;x:number;y:number}|null>(null);
   const [caption,setCaption]=useState("");
   const [coordinates,setCoordinates]=useState("0, 0, 5, 4");
   const [selected,setSelected]=useState(-1);
@@ -40,7 +43,7 @@ export default function PreviewPlants({projectId}:{projectId:number}) {
   const backend=(method:string,data:object={},write=false)=>plantRequest(method,{projectId,...data},write);
   function open(document?:PlantDocument,index=document?.versions.length??0) {
     setId(document?.id??"");setVersion(index);setPlant(document?.versions[index-1]?.plant??initialPlant());
-    setSelected(-1);setHidden([]);setDirty(false);setMapUrl("");
+    setSelected(-1);setImageId("");setHidden((document?.versions[index-1]?.plant.layers??[]).filter(item=>!item.visible).map(item=>item.name));setDirty(false);setMapUrl("");
   }
   useEffect(()=>{
     let cancelled=false;
@@ -86,7 +89,51 @@ export default function PreviewPlants({projectId}:{projectId:number}) {
   const [w,h]=plant.portrait?[short,long]:[long,short];
   // One model unit becomes this many physical millimetres at the selected scale.
   const k=1000*metresPerUnit(plant.origin?.unit)/Math.max(1,plant.scale);
-  const layers=[...new Set(plant.entities.map(e=>e.layer))];
+  const layers=[...new Set([...(plant.layers??[]).map(e=>e.name),...plant.entities.map(e=>e.layer),...(plant.images??[]).map(e=>e.layer)])];
+  const imageSelected=plant.images?.find(item=>item.id===imageId);
+  function addLayer() {
+    const name=newLayer.trim();
+    if(!name||name.length>40){setStatus("Informe um nome de até 40 caracteres.");return;}
+    if(layers.includes(name)){setLayer(name);setStatus("Esta camada já existe e foi selecionada.");return;}
+    update({...plant,layers:[...(plant.layers??[]),{name,visible:true}]});setLayer(name);setNewLayer("");
+  }
+  function toggleLayer(name:string,visible:boolean) {
+    setHidden(values=>visible?values.filter(v=>v!==name):[...values,name]);
+    update({...plant,layers:layers.map(item=>({name:item,visible:item===name?visible:!hidden.includes(item)}))});
+  }
+  function moveImage(id:string,patch:Partial<PlantImage>) {
+    update({...plant,images:(plant.images??[]).map(item=>{
+      if(item.id!==id)return item;
+      const next={...item,...patch};
+      next.width=Math.max(2,Math.min(w-16,next.width));next.height=Math.max(2,Math.min(h-16,next.height));
+      next.x=Math.max(8,Math.min(w-8-next.width,next.x));next.y=Math.max(8,Math.min(h-8-next.height,next.y));return next;
+    })});
+  }
+  async function insertImage(data:string,name:string) {
+    if((plant.images?.length??0)>=12)throw Error("Use até 12 imagens por planta.");
+    const bitmap=await createImageBitmap(await (await fetch(data)).blob());
+    const ratio=Math.min(1,900/bitmap.width,500/bitmap.height);
+    const canvas=document.createElement("canvas");canvas.width=Math.max(1,Math.round(bitmap.width*ratio));canvas.height=Math.max(1,Math.round(bitmap.height*ratio));
+    canvas.getContext("2d")!.drawImage(bitmap,0,0,canvas.width,canvas.height);bitmap.close();
+    const encoded=canvas.toDataURL("image/png");if(encoded.length>900000)throw Error("Imagem muito grande. Use uma imagem menor.");
+    const image:PlantImage={id:crypto.randomUUID(),name:name.slice(0,100),layer:"Imagens e logos",data:encoded,x:Math.max(8,w-78),y:Math.max(8,h-38),width:55,height:Math.min(24,55*canvas.height/canvas.width),opacity:1};
+    update(readPlant({...plant,images:[...(plant.images??[]),image]}));setImageId(image.id);setStatus("Imagem adicionada. Arraste na folha ou ajuste posição e tamanho em milímetros.");
+  }
+  async function importProjectLogos() {
+    try {
+      const info=JSON.parse(localStorage.getItem(`geoportal-project-information-v1:${projectId}`)||"{}");
+      const entries=[[info.companyLogo,"Logo da empresa"],[info.clientLogo,"Logo do cliente"]].filter(([data])=>data);
+      if(!entries.length){setStatus("Cadastre e salve as logos em Gerenciar projeto → Informações.");return;}
+      const images:PlantImage[]=[];
+      for(const [src,name] of entries){
+        const url=src.startsWith("/")?src:src;
+        const bitmap=await createImageBitmap(await (await fetch(url)).blob());
+        const canvas=document.createElement("canvas");const ratio=Math.min(1,600/bitmap.width,300/bitmap.height);canvas.width=Math.max(1,Math.round(bitmap.width*ratio));canvas.height=Math.max(1,Math.round(bitmap.height*ratio));canvas.getContext("2d")!.drawImage(bitmap,0,0,canvas.width,canvas.height);bitmap.close();
+        images.push({id:crypto.randomUUID(),name,layer:"Imagens e logos",data:canvas.toDataURL("image/png"),x:w-132+images.length*62,y:h-37,width:55,height:Math.min(23,55*canvas.height/canvas.width),opacity:1});
+      }
+      update(readPlant({...plant,images:[...(plant.images??[]),...images]}));setImageId(images[0].id);setStatus("Logos do cadastro adicionadas. Posicione-as na prancha e salve a versão.");
+    }catch(error){setStatus((error as Error).message);}
+  }
   const projected=(p:Point):Point=>[w/2+p[0]*k,h/2-p[1]*k];
   const clipped=plant.entities.some(e=>{
     const [x,y]=projected(e.a),[xx,yy]=projected(e.b);
@@ -113,7 +160,7 @@ export default function PreviewPlants({projectId}:{projectId:number}) {
       <input className="hidden" id="plant-json-import" type="file" accept=".json,application/json" onChange={async e=>{
         const file=e.currentTarget.files?.[0];e.currentTarget.value="";
         if(!file||dirty&&!window.confirm("Descartar as alterações sem salvar?"))return;
-        try {if(file.size>1000000)throw Error("Use um JSON de até 1 MB.");const imported=readPlant(JSON.parse(await file.text()));open();update(imported);setStatus("JSON importado. Salve como planta do projeto.");}
+        try {if(file.size>12000000)throw Error("Use um JSON de até 12 MB.");const imported=readPlant(JSON.parse(await file.text()));open();update(imported);setStatus("JSON importado. Salve como planta do projeto.");}
         catch(error){setStatus((error as Error).message);}
       }}/>
       <label className={button+" cursor-pointer"} htmlFor="plant-json-import">Importar JSON</label>
@@ -125,6 +172,26 @@ export default function PreviewPlants({projectId}:{projectId:number}) {
     <p role="status" className="min-h-8 px-4 py-2 text-sm">{status || (dirty?"Alterações por salvar":"")}</p>
     <div className="grid gap-4 p-4 lg:grid-cols-[19rem_minmax(0,1fr)]">
       <aside className="space-y-4">
+        <fieldset className="grid gap-2 rounded-lg border p-3" disabled={busy}>
+          <legend className="px-1 font-semibold">Camadas da planta</legend>
+          <p className="text-xs text-slate-500">Organize desenhos, imagens e logos em camadas.</p>
+          <label>Nome da nova camada<input className={field} maxLength={40} value={newLayer} onChange={e=>setNewLayer(e.target.value)}/></label>
+          <button className={button} onClick={addLayer}>Adicionar camada</button>
+          {layers.map(name=><label className="text-sm" key={name}><input type="checkbox" checked={!hidden.includes(name)} onChange={e=>toggleLayer(name,e.target.checked)}/> {name}</label>)}
+        </fieldset>
+        <fieldset className="grid gap-2 rounded-lg border p-3" disabled={busy}>
+          <legend className="px-1 font-semibold">Imagens e logos</legend>
+          <label className={button+" cursor-pointer"}>Adicionar imagem<input aria-label="Adicionar imagem à planta" className="sr-only" type="file" accept="image/png,image/jpeg,image/webp" onChange={async e=>{const file=e.currentTarget.files?.[0];e.currentTarget.value="";if(!file)return;try{if(file.size>4000000||!["image/png","image/jpeg","image/webp"].includes(file.type))throw Error("Use PNG, JPEG ou WebP de até 4 MB.");const reader=new FileReader();reader.onload=()=>void insertImage(String(reader.result),file.name).catch(error=>setStatus(error.message));reader.readAsDataURL(file);}catch(error){setStatus((error as Error).message);}}}/></label>
+          <button className={button} onClick={()=>void importProjectLogos()}>Adicionar logos do projeto</button>
+          <p className="text-xs text-slate-500">Arraste as imagens na folha. Posição e tamanho em mm não alteram a escala do desenho.</p>
+          <label>Imagem selecionada<select className={field} value={imageId} onChange={e=>setImageId(e.target.value)}><option value="">Selecione uma imagem</option>{plant.images?.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+          {imageSelected&&<>
+            <label>Camada da imagem<select className={field} value={imageSelected.layer} onChange={e=>moveImage(imageId,{layer:e.target.value})}>{layers.map(name=><option key={name}>{name}</option>)}</select></label>
+            <div className="grid grid-cols-2 gap-2">{([['x','X (mm)'],['y','Y (mm)'],['width','Largura (mm)'],['height','Altura (mm)']] as const).map(([key,label])=><label key={key}>{label}<input className={field} type="number" step="0.5" value={imageSelected[key]} onChange={e=>{const n=e.target.valueAsNumber;if(!Number.isFinite(n))return;const patch:Partial<PlantImage>={[key]:n};if(key==='width')patch.height=n*imageSelected.height/imageSelected.width;if(key==='height')patch.width=n*imageSelected.width/imageSelected.height;moveImage(imageId,patch);}}/></label>)}</div>
+            <label>Opacidade<input className="w-full" type="range" min="0" max="1" step="0.05" value={imageSelected.opacity} onChange={e=>moveImage(imageId,{opacity:+e.target.value})}/></label>
+            <button className={button} onClick={()=>{update({...plant,images:plant.images?.filter(item=>item.id!==imageId)});setImageId("");}}>Remover imagem</button>
+          </>}
+        </fieldset>
         <fieldset className="grid gap-2 rounded-lg border p-3" disabled={busy}>
           <legend className="px-1 font-semibold">Desenho</legend>
           <label>Ferramenta<select className={field} value={kind} onChange={e=>setKind(e.target.value as Entity["kind"])}>{Object.entries(tools).map(([v,name])=><option key={v} value={v}>{name}</option>)}</select></label>
@@ -138,7 +205,7 @@ export default function PreviewPlants({projectId}:{projectId:number}) {
             {plant.entities.map((item,i)=><option key={i} value={i}>{tools[item.kind]} · {item.label||item.layer}{item.kind==="dimension"?" · "+lengthText(item,origin?.unit):""}</option>)}
           </select></label>
           {layers.length>0&&<div className="text-sm font-medium">Camadas{layers.map(name=><label key={name} className="block font-normal">
-            <input type="checkbox" checked={!hidden.includes(name)} onChange={e=>setHidden(values=>e.target.checked?values.filter(v=>v!==name):[...values,name])}/> {name}
+            <input type="checkbox" checked={!hidden.includes(name)} onChange={e=>toggleLayer(name,e.target.checked)}/> {name}
           </label>)}</div>}
         </fieldset>
         <fieldset className="grid gap-2 rounded-lg border p-3">
@@ -191,9 +258,11 @@ export default function PreviewPlants({projectId}:{projectId:number}) {
               <text x={13} y={h-23} fontSize={3.4}>{plant.paper} · 1:{plant.scale} · {origin?"SIRGAS 2000 / UTM "+origin.zone+(origin.south?"S":"N"):"Coordenadas locais"}</text>
               <text x={13} y={h-15} fontSize={3.4}>Responsável: {plant.author||"________________"} · {version?"V"+version:"rascunho"}</text>
             </g>
+            {(plant.images??[]).filter(item=>!hidden.includes(item.layer)).map(item=><image key={item.id} href={item.data} x={item.x} y={item.y} width={item.width} height={item.height} opacity={item.opacity} preserveAspectRatio="xMidYMid meet" style={{cursor:"move",touchAction:"none"}} onPointerDown={e=>{e.preventDefault();e.currentTarget.setPointerCapture(e.pointerId);setImageId(item.id);imageDrag.current={id:item.id,px:e.clientX,py:e.clientY,x:item.x,y:item.y};}} onPointerMove={e=>{const drag=imageDrag.current;if(!drag||drag.id!==item.id||!svg.current)return;const rect=svg.current.getBoundingClientRect();moveImage(item.id,{x:drag.x+(e.clientX-drag.px)*w/rect.width,y:drag.y+(e.clientY-drag.py)*h/rect.height});}} onPointerUp={()=>{imageDrag.current=null;}} onPointerCancel={()=>{imageDrag.current=null;}} />)}
           </svg>
         </div>
       </div>
     </div>
   </section>;
 }
+
