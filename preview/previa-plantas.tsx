@@ -89,7 +89,7 @@ export default function PreviewPlants({projectId}:{projectId:number}) {
   const [w,h]=plant.portrait?[short,long]:[long,short];
   // One model unit becomes this many physical millimetres at the selected scale.
   const k=1000*metresPerUnit(plant.origin?.unit)/Math.max(1,plant.scale);
-  const layers=[...new Set([...(plant.layers??[]).map(e=>e.name),...plant.entities.map(e=>e.layer),...(plant.images??[]).map(e=>e.layer)])];
+  const layers=[...new Set([...(plant.layers??[]).map(e=>e.name),...(plant.geo?.layers??[]).map(e=>e.name),...plant.entities.map(e=>e.layer),...(plant.images??[]).map(e=>e.layer)])];
   const imageSelected=plant.images?.find(item=>item.id===imageId);
   function addLayer() {
     const name=newLayer.trim();
@@ -140,11 +140,21 @@ export default function PreviewPlants({projectId}:{projectId:number}) {
     const r=e.kind==="circle"?Math.hypot(x-xx,y-yy):0;
     return Math.min(x-r,xx)<8||Math.max(x+r,xx)>w-8||Math.min(y-r,yy)<8||Math.max(y+r,yy)>h-42;
   });
+  const geoPosition=(point:Point)=>plantGeoPosition(point,plant.geo!.center,plant.scale,w,h);
+  function geographicPath(geometry:{type:string;coordinates:any}):string {
+    const line=(points:Point[],close=false)=>points.map((p,i)=>{const[x,y]=geoPosition(p);return (i?"L":"M")+x+","+y;}).join(" ")+(close?"Z":"");
+    const c=geometry.coordinates;
+    if(geometry.type==="LineString")return line(c);
+    if(geometry.type==="MultiLineString")return c.map((a:Point[])=>line(a)).join(" ");
+    if(geometry.type==="Polygon")return c.map((a:Point[])=>line(a,true)).join(" ");
+    if(geometry.type==="MultiPolygon")return c.flatMap((poly:Point[][])=>poly.map(a=>line(a,true))).join(" ");
+    return "";
+  }
   const origin=plant.origin;
   return <section aria-label="Estúdio de Plantas" className="overflow-hidden rounded-xl border bg-background">
     <header className="flex flex-wrap items-center justify-between gap-3 bg-[#182523] p-4 text-white">
       <div><h2 className="text-xl font-semibold">Estúdio de Plantas</h2><p className="text-sm text-emerald-100">Desenho 2D · implantação · pranchas</p></div>
-      <button className={button+" hover:text-foreground"} onClick={()=>window.dispatchEvent(new CustomEvent("studio-open-atena",{detail:'Criar planta fictícia "Implantação de ensaio"'}))}>Criar com a Atena</button>
+      <button className={button+" hover:text-foreground"} onClick={()=>window.dispatchEvent(new CustomEvent("studio-open-atena",{detail:'Crie uma planta com as camadas reais do projeto e fundo de satélite georreferenciado, A3 paisagem, com as logos do projeto.'}))}>Criar com a Atena</button>
     </header>
     <div className="flex flex-wrap items-end gap-2 border-b p-3">
       <label>Planta<select className={field} value={id} onChange={e=>choose(docs.find(row=>row.id===e.target.value))}>
@@ -187,7 +197,7 @@ export default function PreviewPlants({projectId}:{projectId:number}) {
           <label>Imagem selecionada<select className={field} value={imageId} onChange={e=>setImageId(e.target.value)}><option value="">Selecione uma imagem</option>{plant.images?.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
           {imageSelected&&<>
             <label>Camada da imagem<select className={field} value={imageSelected.layer} onChange={e=>moveImage(imageId,{layer:e.target.value})}>{layers.map(name=><option key={name}>{name}</option>)}</select></label>
-            <div className="grid grid-cols-2 gap-2">{([['x','X (mm)'],['y','Y (mm)'],['width','Largura (mm)'],['height','Altura (mm)']] as const).map(([key,label])=><label key={key}>{label}<input className={field} type="number" step="0.5" value={imageSelected[key]} onChange={e=>{const n=e.target.valueAsNumber;if(!Number.isFinite(n))return;const patch:Partial<PlantImage>={[key]:n};if(key==='width')patch.height=n*imageSelected.height/imageSelected.width;if(key==='height')patch.width=n*imageSelected.width/imageSelected.height;moveImage(imageId,patch);}}/></label>)}</div>
+            {plant.geo&&imageSelected.role==="background"&&<p className="text-xs text-emerald-800">Posição vinculada à extensão geográfica. Escala e posição acompanham as camadas reais.</p>}{!(plant.geo&&imageSelected.role==="background")&&<div className="grid grid-cols-2 gap-2">{([['x','X (mm)'],['y','Y (mm)'],['width','Largura (mm)'],['height','Altura (mm)']] as const).map(([key,label])=><label key={key}>{label}<input className={field} type="number" step="0.5" value={imageSelected[key]} onChange={e=>{const n=e.target.valueAsNumber;if(!Number.isFinite(n))return;const patch:Partial<PlantImage>={[key]:n};if(key==='width')patch.height=n*imageSelected.height/imageSelected.width;if(key==='height')patch.width=n*imageSelected.width/imageSelected.height;moveImage(imageId,patch);}}/></label>)}</div>}
             <label>Opacidade<input className="w-full" type="range" min="0" max="1" step="0.05" value={imageSelected.opacity} onChange={e=>moveImage(imageId,{opacity:+e.target.value})}/></label>
             <button className={button} onClick={()=>{update({...plant,images:plant.images?.filter(item=>item.id!==imageId)});setImageId("");}}>Remover imagem</button>
           </>}
@@ -208,7 +218,7 @@ export default function PreviewPlants({projectId}:{projectId:number}) {
             <input type="checkbox" checked={!hidden.includes(name)} onChange={e=>toggleLayer(name,e.target.checked)}/> {name}
           </label>)}</div>}
         </fieldset>
-        <fieldset className="grid gap-2 rounded-lg border p-3">
+        <fieldset disabled={!!plant.geo} className="grid gap-2 rounded-lg border p-3">
           <legend className="px-1 font-semibold">Implantação UTM · SIRGAS 2000</legend>
           <label><input type="checkbox" checked={!!origin} onChange={e=>update({...plant,origin:e.target.checked?{zone:24,south:true,east:500000,north:9400000,rotation:0,unit:"m"}:undefined})}/> Definir origem e unidade</label>
           {origin&&<>
@@ -228,18 +238,25 @@ export default function PreviewPlants({projectId}:{projectId:number}) {
       <div className="min-w-0 space-y-3">
         <div className="grid grid-cols-2 gap-2 rounded-lg border p-3 sm:grid-cols-5">
           <label className="sm:col-span-2">Título<input className={field} value={plant.title} maxLength={100} onChange={e=>update({...plant,title:e.target.value})}/></label>
-          <label>Escala 1:<input className={field} type="number" min={1} max={100000} value={plant.scale} onChange={e=>update({...plant,scale:+e.target.value})}/></label>
+          <label>Escala 1:<input className={field} type="number" min={1} max={plant.geo?10000000:100000} value={plant.scale} onChange={e=>update({...plant,scale:+e.target.value})}/></label>
           <label>Papel<select className={field} value={plant.paper} onChange={e=>update({...plant,paper:e.target.value as "A3"|"A4"})}><option>A3</option><option>A4</option></select></label>
           <label>Orientação<select className={field} value={plant.portrait?"retrato":"paisagem"} onChange={e=>update({...plant,portrait:e.target.value==="retrato"})}><option>paisagem</option><option>retrato</option></select></label>
           <label className="sm:col-span-5">Responsável no carimbo<input className={field} maxLength={80} value={plant.author} onChange={e=>update({...plant,author:e.target.value})}/></label>
         </div>
+        {plant.geo&&<div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-950"><strong>Planta georreferenciada · camadas reais do projeto</strong><p>{plant.geo.crs} · {plant.geo.layers.map(layer=>layer.name).join(" · ")}</p><p>Fundo e vetores usam a mesma referência métrica. Os dados são uma cópia da versão usada na criação; alterações nas camadas de origem exigem nova geração.</p></div>}
         {clipped&&<p role="alert" className="text-sm text-orange-700">Parte do desenho está fora da moldura. Ajuste a escala ou as coordenadas.</p>}
         <div className="rounded-lg bg-slate-200 p-3">
           <svg ref={svg} role="img" aria-label="Prancha da planta" width={w+"mm"} height={h+"mm"} viewBox={"0 0 "+w+" "+h} className="h-auto w-full">
             <rect width={w} height={h} fill="white"/>
             <rect x={8} y={8} width={w-16} height={h-16} fill="none" stroke="#253330" strokeWidth={.4}/>
             <clipPath id={"plant-frame-"+projectId}><rect x={8} y={8} width={w-16} height={h-50}/></clipPath>
-            {(plant.images??[]).filter(item=>item.role==="background"&&!hidden.includes(item.layer)).map(item=><image key={item.id} href={item.data} x={item.x} y={item.y} width={item.width} height={item.height} opacity={item.opacity} preserveAspectRatio="xMidYMid meet"/>)}
+            {(plant.images??[]).filter(item=>item.role==="background"&&!hidden.includes(item.layer)).map(item=>{
+              if(plant.geo){const b=plant.geo.bounds;const [x,y]=geoPosition([b.west,b.north]);const [xx,yy]=geoPosition([b.east,b.south]);return <image key={item.id} href={item.data} x={x} y={y} width={xx-x} height={yy-y} opacity={item.opacity} preserveAspectRatio="none" clipPath={"url(#plant-frame-"+projectId+")"}/>;}
+              return <image key={item.id} href={item.data} x={item.x} y={item.y} width={item.width} height={item.height} opacity={item.opacity} preserveAspectRatio="xMidYMid meet"/>;
+            })}
+            <g clipPath={"url(#plant-frame-"+projectId+")"}>
+              {plant.geo?.layers.filter(layer=>!hidden.includes(layer.name)).map(layer=><g key={layer.id} data-layer={layer.name}>{layer.features.map((feature,i)=>/Point$/.test(feature.geometry.type)?(feature.geometry.type==="Point"?[feature.geometry.coordinates]:feature.geometry.coordinates).map((p:Point,j:number)=>{const[x,y]=geoPosition(p);return <circle key={i+"-"+j} cx={x} cy={y} r={.7} fill={layer.color}/>;}):<path key={i} d={geographicPath(feature.geometry)} stroke={layer.color} strokeWidth={.35} fill={/Polygon$/.test(feature.geometry.type)?layer.color:"none"} fillOpacity={.12} fillRule="evenodd"/>)}</g>)}
+            </g>
             <g clipPath={"url(#plant-frame-"+projectId+")"} fontFamily="sans-serif">
               {plant.entities.map((e,i)=>{
                 if(hidden.includes(e.layer))return null;
@@ -255,7 +272,7 @@ export default function PreviewPlants({projectId}:{projectId:number}) {
             </g>
             <g fontFamily="sans-serif" fill="#203d37">
               <path d={"M8 "+(h-42)+"H"+(w-8)} stroke="#253330" strokeWidth={.4}/>
-              {plant.images?.some(item=>item.role==="background")&&<text x={13} y={h-38} fontSize={2.4}>Imagem de referência sem vínculo de escala ao desenho fictício · Satélite Esri / comunidade GIS</text>}
+              {plant.images?.some(item=>item.role==="background")&&<text x={13} y={h-38} fontSize={2.4}>{plant.geo?"Camadas reais do projeto e satélite georreferenciado · SIRGAS 2000 / UTM 24S · Esri / comunidade GIS":"Imagem de referência sem vínculo de escala ao desenho fictício · Satélite Esri / comunidade GIS"}</text>}
               <text x={13} y={h-32} fontSize={4.1} fontWeight="bold">{plant.title}</text>
               <text x={13} y={h-23} fontSize={3.4}>{plant.paper} · 1:{plant.scale} · {origin?"SIRGAS 2000 / UTM "+origin.zone+(origin.south?"S":"N"):"Coordenadas locais"}</text>
               <text x={13} y={h-15} fontSize={3.4}>Responsável: {plant.author||"________________"} · {version?"V"+version:"rascunho"}</text>
