@@ -8,6 +8,9 @@ import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import { toast } from "sonner";
 import { Loader2, ArrowLeft, Users, FileText, History, Settings, UserPlus, Trash2, Upload, Download, Eye, Map, Layers, Ruler } from "lucide-react";
 import FileUpload from "@/components/FileUpload";
@@ -34,6 +37,10 @@ export default function ProjectDetail() {
   const [isAddMemberDialogOpen, setIsAddMemberDialogOpen] = useState(false);
   const [selectedUserId, setSelectedUserId] = useState<string>("");
   const [selectedRole, setSelectedRole] = useState<"viewer" | "editor" | "owner">("viewer");
+  // C05 — destino real do botão "Configurações do projeto" (antes só abria a
+  // Visão Geral). Edita dados básicos via projects.update, com retorno seguro.
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsForm, setSettingsForm] = useState({ name: "", description: "", clientName: "", clientDocument: "", status: "active" as "active" | "archived" | "completed" });
 
   useEffect(() => {
     setActiveTab(tabFromLocation(search));
@@ -96,6 +103,43 @@ export default function ProjectDetail() {
       toast.error(error.message || "Erro ao remover membro");
     },
   });
+
+  const updateProjectMutation = trpc.projects.update.useMutation({
+    onSuccess: () => {
+      toast.success("Configurações do projeto salvas");
+      setSettingsOpen(false);
+      refetchProject();
+      void utils.projects.list.invalidate();
+    },
+    onError: (error) => toast.error(error.message || "Erro ao salvar configurações"),
+  });
+
+  const openSettings = () => {
+    if (!project) return;
+    setSettingsForm({
+      name: project.name ?? "",
+      description: project.description ?? "",
+      clientName: project.clientName ?? "",
+      clientDocument: project.clientDocument ?? "",
+      status: (project.status as "active" | "archived" | "completed") ?? "active",
+    });
+    setSettingsOpen(true);
+  };
+
+  const handleSaveSettings = () => {
+    if (!settingsForm.name.trim()) {
+      toast.error("Informe o nome do projeto");
+      return;
+    }
+    updateProjectMutation.mutate({
+      id: projectId,
+      name: settingsForm.name.trim(),
+      description: settingsForm.description,
+      clientName: settingsForm.clientName,
+      clientDocument: settingsForm.clientDocument,
+      status: settingsForm.status,
+    });
+  };
 
   const handleAddMember = () => {
     if (!selectedUserId) {
@@ -217,8 +261,8 @@ export default function ProjectDetail() {
               <Button
                 variant="outline"
                 className="gap-2"
-                onClick={() => handleTabChange("overview")}
-                title="Abrir Visão Geral do projeto"
+                onClick={openSettings}
+                title="Editar nome, cliente e status do projeto"
               >
                 <Settings className="w-4 h-4" />
                 Configurações
@@ -227,6 +271,53 @@ export default function ProjectDetail() {
             </div>
           </div>
         </div>
+
+        {/* C05 — Configurações do projeto: destino real do botão do cabeçalho. */}
+        <Dialog open={settingsOpen} onOpenChange={setSettingsOpen}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Configurações do projeto</DialogTitle>
+              <DialogDescription>Edite os dados básicos. As alterações ficam registradas na auditoria.</DialogDescription>
+            </DialogHeader>
+            <div className="grid gap-3 py-2">
+              <div className="grid gap-1.5">
+                <Label htmlFor="proj-name">Nome</Label>
+                <Input id="proj-name" value={settingsForm.name} maxLength={200} onChange={(e) => setSettingsForm((f) => ({ ...f, name: e.target.value }))} />
+              </div>
+              <div className="grid gap-1.5">
+                <Label htmlFor="proj-desc">Descrição</Label>
+                <Textarea id="proj-desc" rows={3} value={settingsForm.description} onChange={(e) => setSettingsForm((f) => ({ ...f, description: e.target.value }))} />
+              </div>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="grid gap-1.5">
+                  <Label htmlFor="proj-client">Cliente</Label>
+                  <Input id="proj-client" value={settingsForm.clientName} maxLength={200} onChange={(e) => setSettingsForm((f) => ({ ...f, clientName: e.target.value }))} />
+                </div>
+                <div className="grid gap-1.5">
+                  <Label htmlFor="proj-doc">Documento do cliente</Label>
+                  <Input id="proj-doc" value={settingsForm.clientDocument} maxLength={60} onChange={(e) => setSettingsForm((f) => ({ ...f, clientDocument: e.target.value }))} />
+                </div>
+              </div>
+              <div className="grid gap-1.5">
+                <Label>Status</Label>
+                <Select value={settingsForm.status} onValueChange={(v) => setSettingsForm((f) => ({ ...f, status: v as "active" | "archived" | "completed" }))}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="active">Ativo</SelectItem>
+                    <SelectItem value="completed">Concluído</SelectItem>
+                    <SelectItem value="archived">Arquivado</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setSettingsOpen(false)}>Cancelar</Button>
+              <Button onClick={handleSaveSettings} disabled={updateProjectMutation.isPending}>
+                {updateProjectMutation.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}Salvar
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
 
         {/* Tabs */}
         <Tabs value={activeTab} onValueChange={handleTabChange} className={isMapWorkspace ? "flex min-h-0 flex-1 flex-col space-y-2" : "space-y-6"}>
