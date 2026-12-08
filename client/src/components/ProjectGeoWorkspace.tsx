@@ -36,6 +36,7 @@ import { storedPolygonToGeoJSON } from "../../../shared/geometry-coordinates";
 import { closeLeafletPolygonRings } from "@/lib/leaflet-geometry-coordinates";
 import { isWorkspaceFeatureCollection, standaloneWorkspaceGeometry, workspaceLayerVisible } from "../../../shared/workspaceHierarchy";
 import { escapeAttribution, ibgeAttribution, isIbgeVariant, type InstitutionalPublishedLayer } from "@/lib/institutionalLayers";
+import { projectVectorPathStyle } from "@/lib/projectVectorStyle";
 
 type CoordinateGeometry = Exclude<Geometry, { type: "GeometryCollection" }>;
 
@@ -139,6 +140,22 @@ function escapePopupText(value: unknown) {
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#39;");
+}
+
+// Enquadra o mapa do projeto nas feições do próprio projeto (vetores
+// importados + desenhos) assim que elas carregam, para não abrir "perdido"
+// num ponto genérico. Roda uma vez por conjunto de feições.
+function FitProjectFeatures({ bbox }: { bbox: string }) {
+  const map = useMap();
+  const fittedFor = useRef<string>("");
+  useEffect(() => {
+    if (!bbox || fittedFor.current === bbox) return;
+    const [w, s, e, n] = bbox.split(",").map(Number);
+    if ([w, s, e, n].some((value) => Number.isNaN(value))) return;
+    map.fitBounds([[s, w], [n, e]], { padding: [32, 32], maxZoom: 16, animate: false });
+    fittedFor.current = bbox;
+  }, [bbox, map]);
+  return null;
 }
 
 function InvalidateMapOnResize() {
@@ -262,6 +279,15 @@ export default function ProjectGeoWorkspace({ projectId, canEdit, projectName, c
     for (const layer of projectVectorLayers) bounds.extend(L.geoJSON(layer.layerData).getBounds());
     return bounds.isValid() ? bounds.pad(0.15).toBBoxString() : "";
   }, [projectVectorLayers]);
+  // Enquadramento inicial: vetores importados + desenhos próprios do projeto.
+  const projectFeatureBBox = useMemo(() => {
+    const bounds = L.latLngBounds([]);
+    for (const layer of projectVectorLayers) bounds.extend(L.geoJSON(layer.layerData).getBounds());
+    for (const geometry of geometries) {
+      try { bounds.extend(L.geoJSON(toFeature(geometry)).getBounds()); } catch { /* geometria inválida é ignorada no enquadramento */ }
+    }
+    return bounds.isValid() ? bounds.toBBoxString() : "";
+  }, [projectVectorLayers, geometries]);
   const selectedVectorFeatures = useMemo(() => projectVectorLayers
     .filter((layer) => selectedVectorLayerIds.includes(layer.id))
     .flatMap((layer) => layer.layerData.features
@@ -576,6 +602,7 @@ export default function ProjectGeoWorkspace({ projectId, canEdit, projectName, c
         <CardContent className="flex min-h-0 flex-1 p-0">
           <MapContainer ref={mapRef} center={center} zoom={11} style={{ height: "100%", width: "100%" }} className="isolate z-0 min-h-[420px] flex-1 lg:min-h-0">
             <InvalidateMapOnResize />
+            <FitProjectFeatures bbox={projectFeatureBBox} />
             <ScreenScaleIndicator />
             <ConnectionWmsLayers />
             <ArcGisRestLayers />
@@ -593,7 +620,7 @@ export default function ProjectGeoWorkspace({ projectId, canEdit, projectName, c
               <GeoJSON
                 key={`file-vector-${layer.id}`}
                 data={layer.layerData}
-                style={{ color: layer.defaultStyle?.color || "#2563eb", weight: layer.defaultStyle?.weight || 2, fillOpacity: layer.defaultStyle?.fillOpacity ?? 0.2, pane: thematicPaneName(`vector-${layer.id}`) }}
+                style={projectVectorPathStyle(layer.defaultStyle, { pane: thematicPaneName(`vector-${layer.id}`) })}
                 onEachFeature={(feature, leafletLayer) => leafletLayer.bindPopup(`<strong>${escapePopupText(layer.name)}</strong><br/>${escapePopupText(feature.properties?.name || "Feição importada")}`)}
               />
             ))}

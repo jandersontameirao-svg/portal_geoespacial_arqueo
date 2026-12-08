@@ -58,6 +58,7 @@ import MapPrintPreview from "./MapPrintPreview";
 import { captureMapSnapshot } from "@/lib/captureMapSnapshot";
 import { assertIndeMapPrintReady } from "@/lib/indeMapPrintGuard";
 import { DEFAULT_BASEMAP, SELECTABLE_BASEMAPS } from "@/lib/basemaps";
+import { projectVectorPathStyle } from "@/lib/projectVectorStyle";
 import { WORLD_BOUNDS, WORLD_TILE_OPTIONS, worldMinZoom } from "@/lib/world-map-policy";
 import LeafletDrawControl from "./LeafletDrawControl";
 import GlobalMapPanels from "./GlobalMapPanels";
@@ -208,13 +209,9 @@ function ProjectLayerDataOverlays({ projectId }: { projectId: number }) {
           <GeoJSON
             key={`${layer.id}-${layer.updatedAt?.toString()}-${JSON.stringify(layer.defaultStyle)}`}
             data={layer.layerData as import("geojson").FeatureCollection}
-            style={{
-              color:
-                (layer.defaultStyle as { color?: string } | null)?.color ??
-                "#2563eb",
-              weight: 2,
-              fillOpacity: 0.2,
-            }}
+            style={projectVectorPathStyle(
+              layer.defaultStyle as Parameters<typeof projectVectorPathStyle>[0],
+            )}
             onEachFeature={(_feature, leafletLayer) => {
               const label = document.createElement("span");
               label.textContent = layer.name;

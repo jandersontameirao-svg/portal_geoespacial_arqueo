@@ -22,9 +22,13 @@ import { Link, useLocation, useParams, useSearch } from "wouter";
 
 const projectTabs = new Set(["overview", "members", "files", "map", "estudio", "plantas", "history"]);
 
+// Ao abrir um projeto, cai direto no Mapa & Análise (aba padrão), para não
+// ficar "perdido" na Visão Geral e já ver as feições do projeto.
+const DEFAULT_PROJECT_TAB = "map";
+
 function tabFromLocation(location: string): string {
   const tab = new URLSearchParams(location.replace(/^\?/, "")).get("tab");
-  return tab && projectTabs.has(tab) ? tab : "overview";
+  return tab && projectTabs.has(tab) ? tab : DEFAULT_PROJECT_TAB;
 }
 
 export default function ProjectDetail() {
@@ -165,7 +169,9 @@ export default function ProjectDetail() {
 
   const handleTabChange = (tab: string) => {
     setActiveTab(tab);
-    const target = tab === "overview" ? `/projects/${projectId}` : `/projects/${projectId}?tab=${tab}`;
+    // A URL "limpa" (/projects/:id) corresponde à aba padrão (mapa); as demais
+    // levam ?tab=, para que recarregar a página mantenha a mesma aba.
+    const target = tab === DEFAULT_PROJECT_TAB ? `/projects/${projectId}` : `/projects/${projectId}?tab=${tab}`;
     if (location !== target) setLocation(target);
   };
 
