@@ -37,6 +37,49 @@ function safeName(name: string): string {
   return base.replace(/[^A-Za-z0-9_-]+/g, "_") || "camada";
 }
 
+// Driver/extensão de saída para GeoJSON (os demais vêm de FORMATS).
+const GEOJSON_SPEC = { driver: "GeoJSON", ext: "geojson", download: "geojson", type: "application/geo+json" } as const;
+// Extensão do arquivo de entrada conforme o tipo armazenado.
+const INPUT_EXT: Record<string, string> = { kml: "kml", kmz: "kmz", geojson: "geojson", shp: "zip", gpx: "gpx" };
+
+/**
+ * C10 — converte um arquivo vetorial já existente (KML/KMZ/GeoJSON/Shapefile)
+ * para outro formato via GDAL, que lê o original diretamente e preserva
+ * atributos e CRS. Sem GDAL, lança erro claro (o original continua disponível).
+ */
+export async function exportVectorFile(sourceName: string, bytes: Buffer, sourceFileType: string, format: string) {
+  if (!isVectorExportFormat(format)) throw new VectorExportError("Formato de exportação não suportado.");
+  const name = safeName(sourceName);
+  const inExt = INPUT_EXT[sourceFileType];
+  if (!inExt) throw new VectorExportError("Conversão disponível apenas para KML, KMZ, GeoJSON ou Shapefile (.zip).");
+  const spec = format === "geojson" ? GEOJSON_SPEC : FORMATS[format];
+
+  const dir = await mkdtemp(join(tmpdir(), "geoportal-export-"));
+  try {
+    const inputPath = join(dir, "entrada." + inExt);
+    await writeFile(inputPath, bytes);
+    // Shapefile chega compactado: GDAL lê via /vsizip. Demais formatos: caminho direto.
+    const gdalInput = inExt === "zip" ? "/vsizip/" + inputPath : inputPath;
+    const output = join(dir, name + "." + spec.ext);
+    const options = format === "gpx" ? ["-dsco", "GPX_USE_EXTENSIONS=YES"]
+      : format === "shp" ? ["-lco", "ENCODING=UTF-8"] : [];
+    try {
+      await exec(ogr2ogr, ["-f", spec.driver, ...options, output, gdalInput], { timeout: 60_000, windowsHide: true });
+    } catch (error: any) {
+      if (error?.code === "ENOENT") {
+        throw new VectorExportError("GDAL (ogr2ogr) não está instalado no servidor. Instale gdal-bin para converter arquivos.");
+      }
+      if (format === "gpx") {
+        throw new VectorExportError("Não foi possível converter para GPX. GPX aceita apenas pontos e linhas.");
+      }
+      throw new VectorExportError("Não foi possível converter o arquivo para este formato.");
+    }
+    return { name: name + "." + spec.download, type: spec.type, body: await readFile(output) };
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
 export async function exportVector(sourceName: string, vector: FeatureCollectionLike, format: string) {
   if (!isVectorExportFormat(format)) throw new VectorExportError("Formato de exportação não suportado.");
   const name = safeName(sourceName);

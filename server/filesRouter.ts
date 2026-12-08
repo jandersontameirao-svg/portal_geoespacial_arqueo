@@ -12,6 +12,7 @@ import { notifyUploadComplete, notifyUploadError } from "./notificationHelper";
 import { createImportedVectorLayer } from "./vectorLayerPromotion";
 import { buildInitialFileVersion } from "./fileVersioning";
 import { getFileTypesForCategory } from "../shared/fileTypeCategories";
+import { exportVectorFile, VectorExportError } from "./vectorExportService";
 
 // ============================================================================
 // HELPER: Verificar acesso ao projeto
@@ -457,6 +458,49 @@ export const filesRouter = router({
         filename: file.name,
         mimeType: file.mimeType,
       };
+    }),
+
+  // C10 — converte um arquivo vetorial autorizado (KML/KMZ/GeoJSON/Shapefile)
+  // para outro formato via GDAL, preservando atributos e CRS. O original segue
+  // disponível pelo download normal.
+  exportAs: protectedProcedure
+    .input(z.object({ id: z.number(), format: z.enum(["geojson", "kml", "gpx", "shp"]) }))
+    .mutation(async ({ ctx, input }) => {
+      const file = await db.getFileById(input.id);
+      if (!file) throw new TRPCError({ code: "NOT_FOUND", message: "Arquivo não encontrado" });
+      await checkProjectAccess(file.projectId, ctx.user.id, ctx.user.role);
+      if (!["kml", "kmz", "geojson", "shp"].includes(file.fileType)) {
+        throw new TRPCError({ code: "BAD_REQUEST", message: "Conversão disponível apenas para arquivos vetoriais (KML, KMZ, GeoJSON, Shapefile)." });
+      }
+      let bytes: Buffer;
+      try {
+        const response = await fetch(file.s3Url);
+        if (!response.ok) throw new Error("HTTP " + response.status);
+        bytes = Buffer.from(await response.arrayBuffer());
+      } catch {
+        throw new TRPCError({ code: "BAD_REQUEST", message: "Não foi possível ler o arquivo original para conversão." });
+      }
+      try {
+        const result = await exportVectorFile(file.name, bytes, file.fileType, input.format);
+        await db.createAuditLog({
+          userId: ctx.user.id,
+          userEmail: ctx.user.email || null,
+          userName: ctx.user.name || null,
+          action: "file.export",
+          entityType: "file",
+          entityId: file.id,
+          projectId: file.projectId,
+          details: { filename: file.name, format: input.format },
+          ipAddress: ctx.req.ip || null,
+          userAgent: ctx.req.headers?.["user-agent"] || null,
+        });
+        return { filename: result.name, mimeType: result.type, base64: result.body.toString("base64") };
+      } catch (error) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: error instanceof VectorExportError ? error.message : "Não foi possível converter o arquivo.",
+        });
+      }
     }),
 
   // Excluir arquivo (soft delete)

@@ -2,6 +2,7 @@ import { trpc } from "@/lib/trpc";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import {
   FileText,
   Image as ImageIcon,
@@ -14,6 +15,7 @@ import {
   History,
   ShieldCheck,
   Search,
+  ChevronDown,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useState } from "react";
@@ -69,6 +71,20 @@ export default function FileList({ projectId, canEdit = false }: FileListProps) 
       toast.error(error.message || "Erro ao fazer download");
     },
   });
+
+  // C10 — conversão de formato do arquivo vetorial (GeoJSON/KML/GPX/Shapefile),
+  // preservando atributos/CRS via GDAL no servidor. O original segue no Download.
+  const exportAsMutation = trpc.files.exportAs.useMutation({
+    onSuccess: (data) => {
+      const bytes = Uint8Array.from(atob(data.base64), (c) => c.charCodeAt(0));
+      const url = URL.createObjectURL(new Blob([bytes], { type: data.mimeType }));
+      const a = Object.assign(document.createElement("a"), { href: url, download: data.filename });
+      document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+      toast.success("Arquivo convertido: " + data.filename);
+    },
+    onError: (error) => toast.error(error.message || "Não foi possível converter o arquivo"),
+  });
+  const isVectorFile = (fileType: string) => ["kml", "kmz", "geojson", "shp"].includes(fileType);
 
   const deleteMutation = trpc.files.delete.useMutation({
     onSuccess: () => {
@@ -242,6 +258,25 @@ export default function FileList({ projectId, canEdit = false }: FileListProps) 
                 <Download className="w-3 h-3 mr-1" />
                 Download
               </Button>
+
+              {isVectorFile(file.fileType) && (
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button size="sm" variant="outline" disabled={exportAsMutation.isPending} title="Baixar convertendo o formato (preserva atributos e CRS)">
+                      <Download className="w-3 h-3 mr-1" />
+                      Baixar como
+                      <ChevronDown className="w-3 h-3 ml-1" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    {([["geojson", "GeoJSON"], ["kml", "KML"], ["gpx", "GPX"], ["shp", "Shapefile (ZIP)"]] as const).map(([fmt, label]) => (
+                      <DropdownMenuItem key={fmt} onClick={() => exportAsMutation.mutate({ id: file.id, format: fmt })}>
+                        {label}
+                      </DropdownMenuItem>
+                    ))}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              )}
 
               {file.isGeospatial && (file.fileType === "kml" || file.fileType === "kmz") && (
                 <Button
