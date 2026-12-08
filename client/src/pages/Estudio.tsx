@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "sonner";
-import { Download, Loader2, Save, Undo2, Redo2, ZoomIn, ZoomOut, AlignStartVertical, AlignCenterVertical, AlignEndVertical, AlignStartHorizontal, AlignCenterHorizontal, AlignEndHorizontal, AlignHorizontalDistributeCenter, AlignVerticalDistributeCenter, Lock, LockOpen } from "lucide-react";
+import { Download, Loader2, Save, Undo2, Redo2, ZoomIn, ZoomOut, AlignStartVertical, AlignCenterVertical, AlignEndVertical, AlignStartHorizontal, AlignCenterHorizontal, AlignEndHorizontal, AlignHorizontalDistributeCenter, AlignVerticalDistributeCenter, Lock, LockOpen, MessageCircle } from "lucide-react";
 import { defaultLayout, defaultStudioPaper, portraitLayout, studioBackgrounds, studioSymbols, type Layout, type Orientation, type Paper, type StudioBackground, type StudioProductStyle, type StudioSymbol } from "@shared/studioLayout";
 
 type Box = { x: number; y: number; w: number; h: number };
@@ -71,6 +71,11 @@ export default function Estudio({ projectId: projectIdProp }: { projectId?: numb
   const setLayerStyle = (id: number, patch: Partial<StudioProductStyle>) =>
     setStyles((current) => ({ ...current, [id]: { ...current[id], ...patch } }));
   const [productKey, setProductKey] = useState("");
+  // C23 — estado de versão do produto (salvo / rascunho / alterações pendentes).
+  // Captura o paramsKey no carregamento e em cada gravação como linha-base;
+  // "sujo" = parâmetros atuais diferem da linha-base.
+  const [baseline, setBaseline] = useState<string | null>(null);
+  const pendingBaseline = useRef(true);
   // D06 — histórico de edição (desfazer/refazer), elemento selecionado (mover por
   // teclado) e zoom da folha (apenas visual, não altera a escala cartográfica).
   const [history, setHistory] = useState<Layout[]>([]);
@@ -112,6 +117,7 @@ export default function Estudio({ projectId: projectIdProp }: { projectId?: numb
     setHistory([]);
     setFuture([]);
     setSelected([]);
+    pendingBaseline.current = true; // C23 — próxima linha-base = estado recém-carregado
   }
   function openProduct(product?: { productKey: string; title: string; config: unknown }) {
     if (product) applyConfig(product.config as StudioConfig, product.productKey, product.title);
@@ -135,7 +141,7 @@ export default function Estudio({ projectId: projectIdProp }: { projectId?: numb
     onError: () => setSvg(""),
   });
   const save = trpc.studioProducts.save.useMutation({
-    onSuccess: (saved) => { setProductKey(saved.productKey); void studio.refetch(); toast.success("Produto salvo"); },
+    onSuccess: (saved) => { setProductKey(saved.productKey); pendingBaseline.current = true; void studio.refetch(); toast.success("Produto salvo"); },
     onError: (error) => toast.error(error.message),
   });
   const remove = trpc.studioProducts.remove.useMutation({
@@ -196,6 +202,19 @@ export default function Estudio({ projectId: projectIdProp }: { projectId?: numb
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [paramsKey, projectId]);
+
+  // C23 — captura a linha-base assim que os parâmetros refletem o estado
+  // recém-carregado ou recém-salvo (applyConfig/save marcam pendingBaseline).
+  useEffect(() => {
+    if (pendingBaseline.current) { setBaseline(paramsKey); pendingBaseline.current = false; }
+  }, [paramsKey]);
+  const dirty = baseline !== null && baseline !== paramsKey;
+  // Estado legível da versão do produto para o indicador do cabeçalho.
+  const versionState = !productKey
+    ? { label: "Rascunho — não salvo na biblioteca", tone: "text-amber-600" }
+    : dirty
+      ? { label: "Alterações não salvas", tone: "text-amber-600" }
+      : { label: "Versão salva", tone: "text-emerald-600" };
 
   const clampN = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
   const isLocked = (id: ElementId) => locked.has(id);
@@ -372,6 +391,11 @@ export default function Estudio({ projectId: projectIdProp }: { projectId?: numb
               {products.map((p) => <SelectItem key={p.productKey} value={p.productKey}>{p.title}</SelectItem>)}
             </SelectContent>
           </Select>
+          {/* C23 — estado de versão sempre visível (espelha a legibilidade da prévia). */}
+          <p className={`flex items-center gap-1.5 pt-0.5 text-[11px] font-medium ${versionState.tone}`}>
+            <span className="inline-block h-1.5 w-1.5 rounded-full bg-current" aria-hidden />
+            {versionState.label}
+          </p>
           <div className="flex flex-wrap gap-1 pt-1">
             {/* "+ Nova prancha" já está no seletor acima; evita ação duplicada. */}
             <Button size="sm" variant="outline" disabled={save.isPending || !layerIds.length}
@@ -492,7 +516,14 @@ export default function Estudio({ projectId: projectIdProp }: { projectId?: numb
           <Button size="sm" variant="outline" disabled={exportPdf.isPending || !layerIds.length} onClick={() =>
             exportPdf.mutate({ projectId, layerIds, format: "pdf", title, paper, orientation, grid, ...(scale ? { scale } : {}), background, layout, styles, marks })}>
             {exportPdf.isPending ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Download className="mr-1.5 h-4 w-4" />}Exportar PDF</Button>
+          {/* C54 — ação contextual da Atena. Abre o chat já autorizado (que deriva e
+              valida o projeto pela URL) com um rascunho que cita o produto atual;
+              o pedido é revisado e confirmado pela pessoa, não sobrescreve o original. */}
+          <Button size="sm" variant="ghost" onClick={() => window.dispatchEvent(new CustomEvent("studio-open-atena", {
+            detail: `No Estúdio deste projeto, prancha "${title}"${productKey ? "" : " (rascunho não salvo)"}: `,
+          }))}><MessageCircle className="mr-1.5 h-4 w-4" />Abrir com a Atena</Button>
         </div>
+        <p className="text-[11px] text-muted-foreground">A Atena recebe o projeto e a prancha atual como contexto; você revisa e confirma cada ação. Ela não troca de projeto nem sobrescreve o produto salvo.</p>
         <p className="text-[11px] text-muted-foreground">Arraste os elementos pelo nome; puxe o canto para redimensionar.</p>
 
         <details className="rounded-lg border p-3 text-sm">
