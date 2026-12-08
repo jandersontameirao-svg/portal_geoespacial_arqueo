@@ -16,6 +16,10 @@ const elementNames: Record<ElementId, string> = {
   principal: "Mapa principal", legenda: "Legenda", norte: "Norte", brasil: "Situação nacional", regional: "Situação regional",
 };
 const papers: Paper[] = ["A4", "A3", "A2", "A1", "A0"];
+// C32 — distância no terreno em metros/quilômetros para a revisão técnica.
+const fmtM = (m: number) => m >= 1000
+  ? (m / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 2 }) + " km"
+  : Math.round(m).toLocaleString("pt-BR") + " m";
 
 // D05 — Biblioteca de modelos cartográficos por finalidade. Cada modelo apenas
 // predefine folha/fundo/escala e indica as camadas úteis; não inventa dados.
@@ -89,6 +93,9 @@ export default function Estudio({ projectId: projectIdProp }: { projectId?: numb
   const brandsQuery = trpc.studioProducts.brands.useQuery(undefined, { enabled: isAuthenticated });
   const brands = brandsQuery.data ?? [];
   const [svg, setSvg] = useState("");
+  // C32 — revisão técnica calculada pelo backend a partir da geometria.
+  type Review = { crs: string; epsg: number; scale: number; auto: boolean; extentWidthM: number; extentHeightM: number; frameWidthM: number; frameHeightM: number; clipped: boolean };
+  const [review, setReview] = useState<Review | null>(null);
   const sheet = useRef<HTMLDivElement>(null);
   const drag = useRef<{ id: ElementId; box: Box; x: number; y: number; resize: boolean } | null>(null);
   const [moving, setMoving] = useState<{ id: ElementId; box: Box }>();
@@ -137,8 +144,8 @@ export default function Estudio({ projectId: projectIdProp }: { projectId?: numb
   useEffect(() => { if (!layerIds.length && layers.length) setLayerIds(layers.map((l) => l.id)); }, [layers, layerIds.length]);
 
   const render = trpc.studioProducts.render.useMutation({
-    onSuccess: (result) => { if (result.format === "svg") setSvg(result.svg); },
-    onError: () => setSvg(""),
+    onSuccess: (result) => { if (result.format === "svg") { setSvg(result.svg); setReview((result.review as Review | null) ?? null); } },
+    onError: () => { setSvg(""); setReview(null); },
   });
   const save = trpc.studioProducts.save.useMutation({
     onSuccess: (saved) => { setProductKey(saved.productKey); pendingBaseline.current = true; void studio.refetch(); toast.success("Produto salvo"); },
@@ -507,6 +514,23 @@ export default function Estudio({ projectId: projectIdProp }: { projectId?: numb
               })}
             </div>
           </details>
+        )}
+        {/* C32 — Revisão técnica visível, calculada pela geometria das feições.
+            Mostra CRS, extensão métrica, escala efetiva e aviso de corte antes
+            de exportar; não é checklist, são números reais da prancha. */}
+        {review && (
+          <div className={`space-y-1 rounded-lg border p-3 text-[11px] ${review.clipped ? "border-amber-400 bg-amber-50" : "bg-muted/30"}`}>
+            <p className="text-xs font-medium">Revisão técnica</p>
+            <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-2">
+              <dt className="text-muted-foreground">CRS</dt><dd>{review.crs} · EPSG:{review.epsg}</dd>
+              <dt className="text-muted-foreground">Escala</dt><dd>1:{review.scale.toLocaleString("pt-BR")}{review.auto ? " (automática)" : ""}</dd>
+              <dt className="text-muted-foreground">Extensão das feições</dt><dd>{fmtM(review.extentWidthM)} × {fmtM(review.extentHeightM)}</dd>
+              <dt className="text-muted-foreground">Área do quadro</dt><dd>{fmtM(review.frameWidthM)} × {fmtM(review.frameHeightM)}</dd>
+            </dl>
+            {review.clipped
+              ? <p role="alert" className="font-medium text-amber-700">As feições não cabem no quadro nesta escala: parte do conteúdo será cortada. Reduza a escala (número maior) ou ajuste o enquadramento antes de exportar.</p>
+              : <p className="text-emerald-700">As feições cabem no quadro principal nesta escala.</p>}
+          </div>
         )}
         <div className="flex flex-wrap gap-2">
           <Button size="sm" disabled={save.isPending || !layerIds.length} onClick={() => save.mutate({

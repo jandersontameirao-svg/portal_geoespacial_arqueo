@@ -102,6 +102,46 @@ function mapView(projection: any, layers: RenderLayer[], frame: Layout["principa
   return { center, scale };
 }
 
+/**
+ * C32 — Revisão técnica calculada pela geometria (não é checklist visual).
+ * CRS, extensão métrica das feições, escala efetiva e, principalmente, se o
+ * conteúdo cabe no quadro principal na escala escolhida (aviso de corte).
+ * Usa exatamente os mesmos helpers do render, então os números batem com a
+ * prancha. Retorna null quando não há coordenada para enquadrar.
+ */
+export type PranchaReview = {
+  crs: string; epsg: number; zone: number; south: boolean;
+  scale: number; auto: boolean;
+  extentWidthM: number; extentHeightM: number;
+  frameWidthM: number; frameHeightM: number;
+  clipped: boolean;
+};
+export function reviewPrancha(layers: RenderLayer[], options: RenderOptions = {}): PranchaReview | null {
+  if (!layers.length) return null;
+  try {
+    const { projection, zone, south, epsg } = utmFor(layers);
+    const { left, right, bottom, top } = extent(projection, layers);
+    const paper = options.paper ?? "A2";
+    const factor = paperFactor(paper);
+    const layout = options.layout ?? (options.orientation === "portrait" ? portraitLayout : defaultLayout);
+    const frame = layout.principal;
+    const { scale } = options.sheet ?? mapView(projection, layers, frame, options);
+    const step = scale * factor / mm; // metros no terreno por mm de folha
+    const frameWidthM = frame.w * step;
+    const frameHeightM = frame.h * step;
+    const extentWidthM = right - left;
+    const extentHeightM = top - bottom;
+    const clipped = extentWidthM > frameWidthM + 1 || extentHeightM > frameHeightM + 1;
+    return {
+      crs: `SIRGAS 2000 / UTM ${zone}${south ? "S" : "N"}`, epsg, zone, south,
+      scale: Math.round(scale), auto: options.scale == null,
+      extentWidthM, extentHeightM, frameWidthM, frameHeightM, clipped,
+    };
+  } catch {
+    return null;
+  }
+}
+
 export function renderPrancha(layers: RenderLayer[], asPdf: boolean, options: RenderOptions = {}): string | Buffer {
   if (!layers.length) throw new Error("Ative ao menos uma camada do projeto.");
   const portrait = options.orientation === "portrait";

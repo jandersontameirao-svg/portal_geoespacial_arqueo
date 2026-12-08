@@ -11,7 +11,7 @@ import { getDb, getLayersByProject } from "./db";
 import { studioProducts, studioBrands } from "../drizzle/schema";
 import { requireProjectAccess, requireProjectEditor } from "./projectAccess";
 import { isPromotableVectorLayer, vectorFeaturesFromLayer } from "./vectorLayerPromotion";
-import { renderPrancha, renderAtlas, renderCorridorAtlas, prepareBaseImages, type RenderLayer } from "./studioPranchaService";
+import { renderPrancha, renderAtlas, renderCorridorAtlas, reviewPrancha, prepareBaseImages, type RenderLayer } from "./studioPranchaService";
 import { readPaper, readOrientation, readLayout, readScale, readStudioStyles } from "../shared/studioLayout";
 
 /** Camadas vetoriais do projeto com flags de geometria (área/linha/ponto). */
@@ -191,7 +191,9 @@ export const studioProductsRouter = router({
         if (input.format === "pdf") {
           return { format: "pdf" as const, filename: (input.title || "prancha").replace(/[^A-Za-z0-9_-]+/g, "_").slice(0, 80) + ".pdf", base64: (result as Buffer).toString("base64") };
         }
-        return { format: "svg" as const, svg: result as string };
+        // C32 — revisão técnica calculada pela mesma geometria da prancha.
+        const review = reviewPrancha(renderLayers, { ...options, baseImages });
+        return { format: "svg" as const, svg: result as string, review };
       } catch (error) {
         throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Não foi possível montar a prancha." });
       }
