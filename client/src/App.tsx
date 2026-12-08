@@ -30,6 +30,7 @@ import MalhaCampo from "./pages/MalhaCampo";
 import Estudio from "./pages/Estudio";
 import Plantas from "./pages/Plantas";
 import SharePointImport from "./pages/SharePointImport";
+import Sistema from "./pages/Sistema";
 import AtenaChatWidget from "./components/AtenaChatWidget";
 
 function Router() {
@@ -49,6 +50,7 @@ function Router() {
         <Route path="/atena" component={Atena} />
         <Route path="/assistente" component={AssistenteAtena} />
         <Route path="/observacoes" component={Observacoes} />
+        <Route path="/sistema" component={Sistema} />
         <Route path="/malha-campo" component={MalhaCampo} />
         <Route path="/estudio" component={() => <Estudio />} />
         <Route path="/plantas" component={() => <Plantas />} />

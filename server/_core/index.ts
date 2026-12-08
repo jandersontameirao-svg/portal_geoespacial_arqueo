@@ -12,6 +12,7 @@ import { serveStatic, setupVite } from "./vite";
 import { getDb } from "../db";
 import { registerRasterAssetRoutes } from "../rasterAssetRoutes";
 import { registerStorageAssetRoutes } from "../storageAssetRoutes";
+import { buildInfo } from "../../shared/buildInfo";
 
 function isPortAvailable(port: number): Promise<boolean> {
   return new Promise(resolve => {
@@ -90,6 +91,10 @@ async function startServer() {
   app.use("/api/oauth", authLimiter);
   registerOAuthRoutes(app);
   
+  // C72 — identidade do build servido (SHA/branch/data embutidos no bundle do
+  // servidor). Público e leve: permite confrontar com o SHA do bundle do cliente.
+  app.get("/api/version", (_req, res) => res.json(buildInfo));
+
   // Health Check Endpoint
   app.get("/api/health", async (req, res) => {
     const startTime = Date.now();
@@ -139,6 +144,7 @@ async function startServer() {
       timestamp: new Date().toISOString(),
       responseTime: Date.now() - startTime,
       version: process.env.npm_package_version || "1.0.0",
+      build: buildInfo,
       checks,
       metrics: {
         memoryUsedMB: memUsedMB,

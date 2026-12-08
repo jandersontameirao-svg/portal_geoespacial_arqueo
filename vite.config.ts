@@ -5,12 +5,15 @@ import fs from "node:fs";
 import path from "path";
 import { defineConfig } from "vite";
 import { vitePluginManusRuntime } from "vite-plugin-manus-runtime";
+import { gitDefine } from "./scripts/git-info.mjs";
 
 
 const plugins = [react(), tailwindcss(), jsxLocPlugin(), vitePluginManusRuntime()];
 
 export default defineConfig({
   plugins,
+  // C72 — injeta SHA/branch/data do build no bundle do cliente.
+  define: gitDefine(),
   resolve: {
     alias: {
       "@": path.resolve(import.meta.dirname, "client", "src"),

@@ -201,6 +201,15 @@ export default function Header() {
                       </div>
                     </DropdownMenuItem>
                   </Link>
+                  <Link href="/sistema">
+                    <DropdownMenuItem className="cursor-pointer">
+                      <Server className="mr-2 h-4 w-4 text-slate-500" />
+                      <div>
+                        <span>Versão do sistema</span>
+                        <p className="text-xs text-slate-500">SHA do build servido (cliente × servidor)</p>
+                      </div>
+                    </DropdownMenuItem>
+                  </Link>
                 </DropdownMenuGroup>
               </DropdownMenuContent>
             </DropdownMenu>
