@@ -18,6 +18,20 @@ const { jsPDF } = require("jspdf");
 
 const ink = "#202020";
 const mm = 1000;
+
+// Tom de fundo do quadro principal para os fundos LOCAIS (sem imagem Esri).
+// Antes todos caíam em branco puro — a folha "Cartográfico" ficava vazia e
+// feia. Cada opção agora tem um tom próprio, coerente com os quadros de
+// situação (que já usam "#eef3f4"). Fundos Esri recebem imagem por cima.
+function backgroundFill(bg?: string): string {
+  switch (bg) {
+    case "claro": return "#eef1ef";       // Cinza claro
+    case "cartografico": return "#e8eef0"; // Cartográfico (papel topográfico suave)
+    case "branco": return "#ffffff";       // Branco com limites
+    case "nenhum": return "#ffffff";       // Sem base
+    default: return "#ffffff";
+  }
+}
 type Point = [number, number];
 type Shape = { type: string; coordinates: any };
 type Feature = { geometry: Shape; properties?: Record<string, unknown> | null };
@@ -252,12 +266,19 @@ export function renderPrancha(layers: RenderLayer[], asPdf: boolean, options: Re
   };
 
   // Mapa principal
-  rect(frame.x, frame.y, frame.w, frame.h, "#ffffff");
+  rect(frame.x, frame.y, frame.w, frame.h, backgroundFill(options.background));
   clip(frame.x, frame.y, frame.w, frame.h, () => {
     if (options.baseImages?.principal) baseImage(options.baseImages.principal, frame.x, frame.y, frame.w, frame.h);
+    // Halo claro sob as feições: realça linhas/pontos/limites sobre qualquer
+    // fundo (base Esri ou tom cartográfico), melhorando muito a legibilidade.
     for (const layer of layers) {
       const s = resolveStyle(layer);
-      drawFeatures(layer.layerData.features, main, s.stroke, s.fill, s.width, s.opacity,
+      drawFeatures(layer.layerData.features, main, "#ffffff", "none", s.width + .6, .85,
+        { symbol: s.symbol, sizeMm: (s.sizeMm ?? 1.1) + .5, fill: "#ffffff" });
+    }
+    for (const layer of layers) {
+      const s = resolveStyle(layer);
+      drawFeatures(layer.layerData.features, main, s.stroke, s.fill, Math.max(s.width, .4), s.opacity,
         { symbol: s.symbol, sizeMm: s.sizeMm, fill: s.pointFill });
     }
   });
@@ -535,9 +556,24 @@ const esriServices = {
   "esri-light-gray": "Canvas/World_Light_Gray_Base",
   "esri-dark-gray": "Canvas/World_Dark_Gray_Base",
 } as const;
-type EsriBase = keyof typeof esriServices;
-function isEsriBase(id: string | undefined): id is EsriBase {
-  return !!id && Object.hasOwn(esriServices, id);
+
+/**
+ * Mapa-base (serviço ArcGIS Online) a usar como imagem de fundo do quadro
+ * principal, por opção de fundo. Os fundos LOCAIS "Cartográfico" e "Cinza
+ * claro" passam a trazer um mapa REAL (território, vias, cidades) — antes
+ * eram apenas um retângulo colorido sem geografia nenhuma. "Branco" e
+ * "Sem base" seguem sem imagem (só o tom/limites). Se a busca falhar
+ * (ex.: VPS sem internet), cai no tom de fundo de backgroundFill().
+ */
+function baseServicePath(bg?: string): string | null {
+  switch (bg) {
+    case "esri-imagery": return esriServices["esri-imagery"];
+    case "esri-light-gray": return esriServices["esri-light-gray"];
+    case "esri-dark-gray": return esriServices["esri-dark-gray"];
+    case "cartografico": return "World_Topo_Map";          // topográfico: relevo, vias, cidades
+    case "claro": return esriServices["esri-light-gray"];  // base cartográfica clara
+    default: return null;                                   // branco / nenhum: sem imagem
+  }
 }
 const esriCache = new Map<string, Promise<string>>();
 
@@ -546,8 +582,8 @@ const esriCache = new Map<string, Promise<string>>();
  * para preencher a moldura como fundo. Com cache e timeout; sem reprojeção
  * pixel-a-pixel (aproximação aceitável no tamanho de um quadro).
  */
-async function esriImage(id: EsriBase, projection: any, center: Point, widthM: number, heightM: number, pixels: number): Promise<string> {
-  const key = JSON.stringify([id, center.map((v) => Math.round(v)), Math.round(widthM), Math.round(heightM), pixels]);
+async function esriImage(service: string, projection: any, center: Point, widthM: number, heightM: number, pixels: number): Promise<string> {
+  const key = JSON.stringify([service, center.map((v) => Math.round(v)), Math.round(widthM), Math.round(heightM), pixels]);
   const cached = esriCache.get(key);
   if (cached) return cached;
   const pending = (async () => {
@@ -561,7 +597,7 @@ async function esriImage(id: EsriBase, projection: any, center: Point, widthM: n
     const west = Math.min(...xs), east = Math.max(...xs), south = Math.min(...ys), north = Math.max(...ys);
     const rows = Math.max(64, Math.round(pixels * (north - south) / (east - west)));
     const query = new URLSearchParams({ bbox: [west, south, east, north].join(","), bboxSR: "3857", imageSR: "3857", size: pixels + "," + rows, format: "png32", transparent: "true", f: "image" });
-    const response = await fetch("https://server.arcgisonline.com/ArcGIS/rest/services/" + esriServices[id] + "/MapServer/export?" + query, { signal: AbortSignal.timeout(15000) });
+    const response = await fetch("https://server.arcgisonline.com/ArcGIS/rest/services/" + service + "/MapServer/export?" + query, { signal: AbortSignal.timeout(15000) });
     if (!response.ok || !response.headers.get("content-type")?.includes("image/png")) throw new Error("O mapa-base Esri está indisponível para esta folha.");
     return "data:image/png;base64," + Buffer.from(await response.arrayBuffer()).toString("base64");
   })();
@@ -573,14 +609,15 @@ async function esriImage(id: EsriBase, projection: any, center: Point, widthM: n
 
 /** Busca a imagem de fundo do quadro principal quando o fundo é uma base Esri. */
 export async function prepareBaseImages(layers: RenderLayer[], options: RenderOptions = {}): Promise<{ principal?: string }> {
-  if (!isEsriBase(options.background)) return {};
+  const service = baseServicePath(options.background);
+  if (!service) return {};
   const portrait = options.orientation === "portrait";
   const frame = (options.layout ?? (portrait ? portraitLayout : defaultLayout)).principal;
   const { projection } = utmFor(layers);
   const { center, scale } = options.sheet ?? mapView(projection, layers, frame, options);
   const factor = paperFactor(options.paper ?? "A2");
   try {
-    const principal = await esriImage(options.background, projection, center, frame.w * scale * factor / 1000, frame.h * scale * factor / 1000, 750);
+    const principal = await esriImage(service, projection, center, frame.w * scale * factor / 1000, frame.h * scale * factor / 1000, 750);
     return { principal };
   } catch {
     return {};
