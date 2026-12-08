@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "sonner";
-import { Download, Loader2, Save, Undo2, Redo2, ZoomIn, ZoomOut, AlignStartVertical, AlignCenterVertical, AlignEndVertical, AlignStartHorizontal, AlignCenterHorizontal, AlignEndHorizontal, AlignHorizontalDistributeCenter, AlignVerticalDistributeCenter, Lock, LockOpen, MessageCircle } from "lucide-react";
+import { Download, Loader2, Save, Undo2, Redo2, ZoomIn, ZoomOut, AlignStartVertical, AlignCenterVertical, AlignEndVertical, AlignStartHorizontal, AlignCenterHorizontal, AlignEndHorizontal, AlignHorizontalDistributeCenter, AlignVerticalDistributeCenter, Lock, LockOpen, MessageCircle, Maximize } from "lucide-react";
 import { defaultLayout, defaultStudioPaper, portraitLayout, studioBackgrounds, studioSymbols, type Layout, type Orientation, type Paper, type StudioBackground, type StudioProductStyle, type StudioSymbol } from "@shared/studioLayout";
 
 type Box = { x: number; y: number; w: number; h: number };
@@ -222,6 +222,17 @@ export default function Estudio({ projectId: projectIdProp }: { projectId?: numb
     : dirty
       ? { label: "Alterações não salvas", tone: "text-amber-600" }
       : { label: "Versão salva", tone: "text-emerald-600" };
+
+  // C30 — navegação do CONTEÚDO do mapa principal: ajusta a escala cartográfica
+  // (distinta do zoom visual da folha e da edição da caixa). Parte da escala
+  // efetiva atual (review.scale, calculada pela geometria) e arredonda para
+  // passos legíveis; a escala principal acompanha o conteúdo e é persistida.
+  const frameScale = (factor: number) => {
+    const base = typeof scale === "number" ? scale : review?.scale ?? 0;
+    if (!base) return;
+    const next = Math.max(500, Math.round((base * factor) / 500) * 500);
+    setScale(next);
+  };
 
   const clampN = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
   const isLocked = (id: ElementId) => locked.has(id);
@@ -619,6 +630,17 @@ export default function Estudio({ projectId: projectIdProp }: { projectId?: numb
                 : `${selected.length} elementos · alinhe, distribua ou mova com as setas`}
           </span>
         </div>
+        {/* C30 — navegação do conteúdo cartográfico (escala das feições),
+            separada do zoom da folha (acima) e da edição da caixa (arrastar). */}
+        {review && (
+          <div className="mb-2 flex flex-wrap items-center gap-1 rounded-md border bg-background/60 p-1">
+            <span className="px-1 text-[11px] text-muted-foreground">Conteúdo do mapa:</span>
+            <Button size="sm" variant="outline" onClick={() => frameScale(0.8)} title="Aproximar as feições (reduz a escala cartográfica)"><ZoomIn className="mr-1 h-4 w-4" />Aproximar</Button>
+            <Button size="sm" variant="outline" onClick={() => frameScale(1.25)} title="Afastar as feições (amplia a escala cartográfica)"><ZoomOut className="mr-1 h-4 w-4" />Afastar</Button>
+            <Button size="sm" variant="ghost" onClick={() => setScale("")} disabled={scale === ""} title="Enquadrar todas as feições (escala automática)"><Maximize className="mr-1 h-4 w-4" />Enquadrar feições</Button>
+            <span className="ml-1 text-[11px] tabular-nums text-muted-foreground">Escala 1:{review.scale.toLocaleString("pt-BR")}{scale === "" ? " (automática)" : ""}</span>
+          </div>
+        )}
         {/* C29/C31 — alinhamento, distribuição (3+) e trava de posição. */}
         {selected.length > 0 && (
           <div className="mb-2 flex flex-wrap items-center gap-1 rounded-md border bg-background/60 p-1">
