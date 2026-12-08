@@ -15,6 +15,7 @@ import RasterRealPixelExport from "@/components/RasterRealPixelExport";
 import LayersTree from "@/components/LayersTree";
 import ThematicLayerTree, { moveThematicItem, type ThematicLayerItem } from "@/components/ThematicLayerTree";
 import MapPrintPreview from "@/components/MapPrintPreview";
+import InfluenceAreasPanel from "@/components/InfluenceAreasPanel";
 import { captureMapSnapshot } from "@/lib/captureMapSnapshot";
 import { assertIndeMapPrintReady } from "@/lib/indeMapPrintGuard";
 import { trpc } from "@/lib/trpc";
@@ -184,7 +185,7 @@ function ScreenScaleIndicator() {
   </div>;
 }
 
-export default function ProjectGeoWorkspace({ projectId, canEdit, projectName, clientName }: { projectId: number; canEdit: boolean; projectName?: string; clientName?: string }) {
+export default function ProjectGeoWorkspace({ projectId, canEdit, projectName, clientName, onOpenEstudio }: { projectId: number; canEdit: boolean; projectName?: string; clientName?: string; onOpenEstudio?: () => void }) {
   const utils = trpc.useUtils();
   const updateStyle = trpc.gisAnalysis.updateVectorStyle.useMutation({
     onSuccess: () => { void utils.gisAnalysis.list.invalidate({ projectId }); toast.success("Simbologia salva"); },
@@ -555,7 +556,7 @@ export default function ProjectGeoWorkspace({ projectId, canEdit, projectName, c
     <div className="grid min-h-[480px] gap-4 lg:h-full lg:min-h-0 lg:grid-cols-[minmax(0,1fr)_360px] lg:overflow-hidden">
       <Card className="flex min-h-[480px] min-w-0 flex-col overflow-hidden pb-0 lg:min-h-0">
         <CardHeader className="border-b bg-slate-50 dark:bg-slate-900">
-          <div className="flex flex-wrap items-center justify-between gap-2"><CardTitle className="flex items-center gap-2"><Layers className="h-5 w-5 text-blue-600" />Mapa e análise do projeto</CardTitle><Button size="sm" variant="outline" onClick={() => setPrintOpen(true)}><Printer className="mr-2 h-4 w-4" />Imprimir mapa</Button></div>
+          <div className="flex flex-wrap items-center justify-between gap-2"><CardTitle className="flex items-center gap-2"><Layers className="h-5 w-5 text-blue-600" />Mapa e análise do projeto</CardTitle><div className="flex flex-wrap items-center gap-2"><Button size="sm" variant="outline" onClick={() => setPrintOpen(true)}><Printer className="mr-2 h-4 w-4" />Imprimir mapa</Button>{onOpenEstudio && <Button size="sm" variant="outline" onClick={onOpenEstudio} title="Abrir a prancha deste projeto no Estúdio Cartográfico"><Pencil className="mr-2 h-4 w-4" />Abrir no Estúdio</Button>}</div></div>
           <CardDescription>Desenhe, edite, selecione e gere resultados espaciais persistidos com proveniência.</CardDescription>
         </CardHeader>
         <CardContent className="flex min-h-0 flex-1 p-0">
@@ -690,6 +691,10 @@ export default function ProjectGeoWorkspace({ projectId, canEdit, projectName, c
 
         <SidePanel title={<><Sparkles className="h-4 w-4 text-orange-500" />Operação espacial</>}>
           <div className="space-y-3">
+            <div className="flex flex-wrap gap-1.5">
+              <Button type="button" size="sm" variant={operation === "grid" ? "secondary" : "outline"} onClick={() => setOperation("grid")} title="Atalho: configurar a malha de pontos reutilizando a operação validada">Criar malha de pontos</Button>
+              <Button type="button" size="sm" variant={operation === "area" ? "secondary" : "outline"} onClick={() => setOperation("area")} title="Atalho: cálculo de área (ADA) a partir da seleção">Cálculo de área (ADA)</Button>
+            </div>
             <Select value={operation} onValueChange={(value) => setOperation(value as Operation)}>
               <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>{Object.entries(operationLabels).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent>
@@ -699,6 +704,11 @@ export default function ProjectGeoWorkspace({ projectId, canEdit, projectName, c
             <p className="text-xs text-muted-foreground">Cálculos geodésicos em EPSG:4326. Distâncias em metros e área em m²; cada resultado fica salvo como camada vetorial do projeto.</p>
             <Button className="w-full" onClick={executeOperation} disabled={!canEdit || runAnalysis.isPending}>{runAnalysis.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Ruler className="mr-2 h-4 w-4" />}{canEdit ? "Executar e salvar" : "Somente leitura"}</Button>
           </div>
+        </SidePanel>
+
+        <SidePanel title={<><Sparkles className="h-4 w-4 text-emerald-600" />Áreas de influência (ADA/AID/AII)</>} defaultOpen={false}>
+          <p className="mb-2 text-xs text-muted-foreground">Atalho da operação validada no contexto deste projeto: ADA por eixo/largura, AID por distância e AII por municípios IBGE com proveniência. Mesmo cálculo da página Atena, sem duplicar algoritmo.</p>
+          <InfluenceAreasPanel projectId={projectId} />
         </SidePanel>
 
       </aside>
