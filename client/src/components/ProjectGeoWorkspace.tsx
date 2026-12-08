@@ -163,6 +163,15 @@ function SidePanel({ title, children, defaultOpen = true }: { title: ReactNode; 
   );
 }
 
+function TaskGroup({ title, children, defaultOpen = true }: { title: ReactNode; children: ReactNode; defaultOpen?: boolean }) {
+  return (
+    <details open={defaultOpen} className="space-y-4 rounded-xl border bg-muted/20 p-2">
+      <summary className="cursor-pointer select-none px-2 py-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground [&::-webkit-details-marker]:hidden">{title}</summary>
+      <div className="space-y-4">{children}</div>
+    </details>
+  );
+}
+
 function ScreenScaleIndicator() {
   const map = useMap();
   const [scale, setScale] = useState(0);
@@ -635,6 +644,7 @@ export default function ProjectGeoWorkspace({ projectId, canEdit, projectName, c
       </Card>
 
       <aside className="min-h-0 space-y-4 overflow-y-auto pr-1 lg:pb-2">
+        <TaskGroup title="Camadas e bases">
         <SidePanel title="Grupos e camadas do projeto">
           <p className="mb-2 text-xs text-muted-foreground">Hierarquia compartilhada; visibilidade pessoal em cascata, independente da seleção para análise.</p>
           {hierarchy.error ? <p role="alert" className="text-sm text-destructive">{hierarchy.error.message}</p> : <LayersTree projectId={projectId} canEdit={canEdit} onChanged={() => { void invalidate(); }} />}
@@ -689,6 +699,9 @@ export default function ProjectGeoWorkspace({ projectId, canEdit, projectName, c
           </SidePanel>
         )}
 
+        </TaskGroup>
+
+        <TaskGroup title="Análises">
         <SidePanel title={<><Sparkles className="h-4 w-4 text-orange-500" />Operação espacial</>}>
           <div className="space-y-3">
             <div className="flex flex-wrap gap-1.5">
@@ -710,6 +723,7 @@ export default function ProjectGeoWorkspace({ projectId, canEdit, projectName, c
           <p className="mb-2 text-xs text-muted-foreground">Atalho da operação validada no contexto deste projeto: ADA por eixo/largura, AID por distância e AII por municípios IBGE com proveniência. Mesmo cálculo da página Atena, sem duplicar algoritmo.</p>
           <InfluenceAreasPanel projectId={projectId} />
         </SidePanel>
+        </TaskGroup>
 
       </aside>
 

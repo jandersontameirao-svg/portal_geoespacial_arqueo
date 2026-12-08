@@ -136,16 +136,15 @@ export default function Header() {
                   <ChevronDown className="w-3 h-3" />
                 </button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent side="right" sideOffset={10} align="start" collisionPadding={8} className="w-56 preview-sidebar-dropdown">
-                <DropdownMenuLabel>Ferramentas Geoespaciais</DropdownMenuLabel>
-                <DropdownMenuSeparator />
+              <DropdownMenuContent side="right" sideOffset={10} align="start" collisionPadding={8} className="z-[60] w-60 preview-sidebar-dropdown">
+                <DropdownMenuLabel>Produção</DropdownMenuLabel>
                 <DropdownMenuGroup>
-                  <Link href="/observacoes">
+                  <Link href="/technical-maps">
                     <DropdownMenuItem className="cursor-pointer">
-                      <MessageSquarePlus className="mr-2 h-4 w-4 text-rose-500" />
+                      <Printer className="mr-2 h-4 w-4 text-blue-500" />
                       <div>
-                        <span>Observações</span>
-                        <p className="text-xs text-slate-500">Feedback, bugs e melhorias do sistema</p>
+                        <span>Mapas Técnicos ABNT</span>
+                        <p className="text-xs text-slate-500">Gerar mapas com padrão técnico</p>
                       </div>
                     </DropdownMenuItem>
                   </Link>
@@ -158,21 +157,25 @@ export default function Header() {
                       </div>
                     </DropdownMenuItem>
                   </Link>
-                  <Link href="/technical-maps">
-                    <DropdownMenuItem className="cursor-pointer">
-                      <Printer className="mr-2 h-4 w-4 text-blue-500" />
-                      <div>
-                        <span>Mapas Técnicos ABNT</span>
-                        <p className="text-xs text-slate-500">Gerar mapas com padrão técnico</p>
-                      </div>
-                    </DropdownMenuItem>
-                  </Link>
+                </DropdownMenuGroup>
+                <DropdownMenuSeparator />
+                <DropdownMenuLabel>Dados e fontes</DropdownMenuLabel>
+                <DropdownMenuGroup>
                   <Link href="/files">
                     <DropdownMenuItem className="cursor-pointer">
                       <FileUp className="mr-2 h-4 w-4 text-purple-500" />
                       <div>
                         <span>Repositório de Arquivos</span>
-                        <p className="text-xs text-slate-500">Upload e gestão de arquivos</p>
+                        <p className="text-xs text-slate-500">Consultar e gerir arquivos enviados</p>
+                      </div>
+                    </DropdownMenuItem>
+                  </Link>
+                  <Link href="/gis-uploads">
+                    <DropdownMenuItem className="cursor-pointer">
+                      <FileUp className="mr-2 h-4 w-4 text-indigo-500" />
+                      <div>
+                        <span>Upload de Arquivos GIS</span>
+                        <p className="text-xs text-slate-500">Enviar e validar shapefiles, KML, GeoJSON</p>
                       </div>
                     </DropdownMenuItem>
                   </Link>
@@ -185,12 +188,16 @@ export default function Header() {
                       </div>
                     </DropdownMenuItem>
                   </Link>
-                  <Link href="/gis-uploads">
+                </DropdownMenuGroup>
+                <DropdownMenuSeparator />
+                <DropdownMenuLabel>Sistema</DropdownMenuLabel>
+                <DropdownMenuGroup>
+                  <Link href="/observacoes">
                     <DropdownMenuItem className="cursor-pointer">
-                      <FileUp className="mr-2 h-4 w-4 text-indigo-500" />
+                      <MessageSquarePlus className="mr-2 h-4 w-4 text-rose-500" />
                       <div>
-                        <span>Upload de Arquivos GIS</span>
-                        <p className="text-xs text-slate-500">Enviar e validar shapefiles, KML, GeoJSON</p>
+                        <span>Observações</span>
+                        <p className="text-xs text-slate-500">Feedback, bugs e melhorias do sistema</p>
                       </div>
                     </DropdownMenuItem>
                   </Link>

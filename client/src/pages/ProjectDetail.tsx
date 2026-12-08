@@ -230,7 +230,9 @@ export default function ProjectDetail() {
 
         {/* Tabs */}
         <Tabs value={activeTab} onValueChange={handleTabChange} className={isMapWorkspace ? "flex min-h-0 flex-1 flex-col space-y-2" : "space-y-6"}>
-          <TabsList className="grid h-auto w-full grid-cols-3 gap-1 sm:grid-cols-4 lg:w-auto lg:grid-cols-7">
+          {/* C01: separacao visual entre Gestao e Producao, sem remover nenhuma aba. */}
+          <TabsList className="flex h-auto w-full flex-wrap items-stretch gap-1 lg:w-auto">
+            <span className="hidden items-center px-2 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground lg:flex" aria-hidden="true">Gestão</span>
             <TabsTrigger value="overview" className="gap-2">
               <FileText className="w-4 h-4" />
               Visão Geral
@@ -239,6 +241,12 @@ export default function ProjectDetail() {
               <Users className="w-4 h-4" />
               Membros ({members?.length || 0})
             </TabsTrigger>
+            <TabsTrigger value="history" className="gap-2">
+              <History className="w-4 h-4" />
+              Histórico
+            </TabsTrigger>
+            <span className="mx-1 hidden w-px self-stretch bg-border lg:block" aria-hidden="true" />
+            <span className="hidden items-center px-2 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground lg:flex" aria-hidden="true">Produção</span>
             <TabsTrigger value="files" className="gap-2">
               <Upload className="w-4 h-4" />
               Arquivos
@@ -254,10 +262,6 @@ export default function ProjectDetail() {
             <TabsTrigger value="plantas" className="gap-2">
               <Ruler className="w-4 h-4" />
               Plantas
-            </TabsTrigger>
-            <TabsTrigger value="history" className="gap-2">
-              <History className="w-4 h-4" />
-              Histórico
             </TabsTrigger>
           </TabsList>
 
