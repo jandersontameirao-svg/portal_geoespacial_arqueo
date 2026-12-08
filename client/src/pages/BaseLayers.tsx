@@ -137,6 +137,42 @@ export default function BaseLayers() {
   const iphanLayer = layers?.find((l) => l.source === "iphan");
   const osmLayer = layers?.find((l) => l.source === "osm" && l.layerType === "rodovias");
 
+  // Metadados consolidados por fonte (origem · cobertura · tipo · cache verificável).
+  // Consolida o antigo bloco "Sobre as Camadas Base" dentro de cada fonte (C58).
+  const SOURCE_META: Record<
+    "funai" | "incra" | "iphan" | "osm",
+    { origem: string; cobertura: string; tipo: string; cache: string; color: string }
+  > = {
+    funai: {
+      origem: "FUNAI · WFS",
+      cobertura: "Brasil · Terras Indígenas demarcadas",
+      tipo: "Vetor · SIRGAS 2000 (EPSG:4674)",
+      cache: "Cache de 7 dias",
+      color: "text-green-600",
+    },
+    incra: {
+      origem: "INCRA · Shapefile (ZIP)",
+      cobertura: "Brasil · Territórios quilombolas titulados",
+      tipo: "Vetor",
+      cache: "Cache de 30 dias",
+      color: "text-purple-600",
+    },
+    iphan: {
+      origem: "IPHAN · SICG/WFS",
+      cobertura: "Brasil · +30 mil sítios arqueológicos",
+      tipo: "Vetor · SIRGAS 2000 (EPSG:4674)",
+      cache: "Cache de 14 dias",
+      color: "text-amber-600",
+    },
+    osm: {
+      origem: "OpenStreetMap · Overpass API",
+      cobertura: "Brasil · Rodovias federais (BR-xxx)",
+      tipo: "Vetor · linhas",
+      cache: "Cache de 30 dias",
+      color: "text-blue-600",
+    },
+  };
+
   // Helper para formatar data
   const formatDate = (date: Date | string | null) => {
     if (!date) return "Nunca";
@@ -193,6 +229,105 @@ export default function BaseLayers() {
     return new Date() > new Date(expiresAt);
   };
 
+  // Cartão consolidado de fonte gerenciada (C58): origem · cobertura · tipo · erro + cache recolhível.
+  type ManagedKey = "funai" | "incra" | "iphan" | "osm";
+  const renderManagedCard = (
+    key: ManagedKey,
+    title: string,
+    layer: typeof funaiLayer,
+    onDownload: () => void,
+    description: string,
+  ) => {
+    const meta = SOURCE_META[key];
+    return (
+      <Card key={key}>
+        <CardHeader>
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <CardTitle className="flex items-center gap-2">
+                <MapPin className={`w-5 h-5 ${meta.color}`} />
+                {title}
+              </CardTitle>
+              <CardDescription>{meta.origem}</CardDescription>
+            </div>
+            {layer ? (
+              <StatusBadge status={layer.downloadStatus} cacheState={layer.cacheState} retryAfter={layer.retryAfter} />
+            ) : (
+              <Badge variant="secondary"><Clock className="w-3 h-3 mr-1" />Não baixada</Badge>
+            )}
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {/* Origem · cobertura · tipo — sempre visíveis, mesmo sem download (C58). */}
+          <dl className="space-y-1 text-xs">
+            <div className="flex justify-between gap-2">
+              <dt className="text-muted-foreground">Cobertura</dt>
+              <dd className="font-medium text-right">{meta.cobertura}</dd>
+            </div>
+            <div className="flex justify-between gap-2">
+              <dt className="text-muted-foreground">Tipo</dt>
+              <dd className="font-medium text-right">{meta.tipo}</dd>
+            </div>
+          </dl>
+
+          {layer ? (
+            <>
+              <div className="space-y-2 text-sm">
+                <div className="flex items-center justify-between">
+                  <span className="text-muted-foreground">Features:</span>
+                  <span className="font-medium flex items-center gap-1">
+                    <Database className="w-3 h-3" />
+                    {layer.featureCount?.toLocaleString() || "—"}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-muted-foreground">Último download:</span>
+                  <span className="font-medium flex items-center gap-1">
+                    <Calendar className="w-3 h-3" />
+                    {formatDate(layer.lastDownloadAt)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-muted-foreground">Cache expira:</span>
+                  <span className={`font-medium ${isCacheExpired(layer.cacheExpiresAt) ? "text-orange-500" : "text-green-600"}`}>
+                    {formatDate(layer.cacheExpiresAt)}
+                  </span>
+                </div>
+              </div>
+              <Button
+                size="sm"
+                variant="outline"
+                className="w-full"
+                onClick={() => handleForceUpdate(key)}
+                disabled={downloading === key}
+              >
+                {downloading === key ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <RefreshCw className="w-4 h-4 mr-2" />}
+                Atualizar
+              </Button>
+            </>
+          ) : (
+            <>
+              <p className="text-sm text-muted-foreground">{description}</p>
+              <Button className="w-full" onClick={onDownload} disabled={downloading === key}>
+                {downloading === key ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Download className="w-4 h-4 mr-2" />}
+                Baixar Camada
+              </Button>
+            </>
+          )}
+
+          {/* Diagnóstico de cache acessível dentro da própria fonte (C58). */}
+          <details className="text-xs text-muted-foreground">
+            <summary className="cursor-pointer">Diagnóstico e cache</summary>
+            <p className="mt-1">{meta.cache}. Armazenada em S3 e disponível para projetos e mapas técnicos.</p>
+            {layer?.downloadStatus === "failed" && (
+              <p className="mt-1 text-destructive">Último download falhou. Use “Atualizar” para tentar novamente.</p>
+            )}
+          </details>
+        </CardContent>
+      </Card>
+    );
+  };
+
   if (isLoading) {
     return (
       <div className="container py-8">
@@ -220,385 +355,37 @@ export default function BaseLayers() {
         </Link>
       </div>
 
-      <MapConnectionsPanel />
-      <h2 className="mb-4 text-xl font-semibold">Bases oficiais</h2>
-      <div className="mb-6"><IbgeSourceCard /></div>
-      <div className="mb-6"><InstitutionalSourcesCard /></div>
-      <div className="mb-6"><AneelSigaCard /></div>
-      <div className="mb-6"><FunaiOnlineSourceCard /></div>
-
-      <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
-        {/* FUNAI - Terras Indígenas */}
-        <Card>
-          <CardHeader>
-            <div className="flex items-start justify-between">
-              <div>
-                <CardTitle className="flex items-center gap-2">
-                  <MapPin className="w-5 h-5 text-green-600" />
-                  Terras Indígenas
-                </CardTitle>
-                <CardDescription>FUNAI</CardDescription>
-              </div>
-              {funaiLayer && <StatusBadge status={funaiLayer.downloadStatus} cacheState={funaiLayer.cacheState} retryAfter={funaiLayer.retryAfter} />}
-            </div>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            {funaiLayer ? (
-              <>
-                <div className="space-y-2 text-sm">
-                  <div className="flex items-center justify-between">
-                    <span className="text-muted-foreground">Features:</span>
-                    <span className="font-medium flex items-center gap-1">
-                      <Database className="w-3 h-3" />
-                      {funaiLayer.featureCount?.toLocaleString() || "—"}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-muted-foreground">Último download:</span>
-                    <span className="font-medium flex items-center gap-1">
-                      <Calendar className="w-3 h-3" />
-                      {formatDate(funaiLayer.lastDownloadAt)}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-muted-foreground">Cache expira:</span>
-                    <span
-                      className={`font-medium ${
-                        isCacheExpired(funaiLayer.cacheExpiresAt)
-                          ? "text-orange-500"
-                          : "text-green-600"
-                      }`}
-                    >
-                      {formatDate(funaiLayer.cacheExpiresAt)}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="flex gap-2">
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="flex-1"
-                    onClick={() => handleForceUpdate("funai")}
-                    disabled={downloading === "funai"}
-                  >
-                    {downloading === "funai" ? (
-                      <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                    ) : (
-                      <RefreshCw className="w-4 h-4 mr-2" />
-                    )}
-                    Atualizar
-                  </Button>
-                </div>
-              </>
-            ) : (
-              <>
-                <p className="text-sm text-muted-foreground">
-                  Terras indígenas demarcadas pela FUNAI via WFS. Dados em SIRGAS 2000 (EPSG:4674).
-                </p>
-                <Button
-                  className="w-full"
-                  onClick={handleDownloadFunai}
-                  disabled={downloading === "funai"}
-                >
-                  {downloading === "funai" ? (
-                    <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                  ) : (
-                    <Download className="w-4 h-4 mr-2" />
-                  )}
-                  Baixar Camada
-                </Button>
-              </>
-            )}
-          </CardContent>
-        </Card>
-
-        {/* INCRA - Terras Quilombolas */}
-        <Card>
-          <CardHeader>
-            <div className="flex items-start justify-between">
-              <div>
-                <CardTitle className="flex items-center gap-2">
-                  <MapPin className="w-5 h-5 text-purple-600" />
-                  Terras Quilombolas
-                </CardTitle>
-                <CardDescription>INCRA</CardDescription>
-              </div>
-              {incraLayer && <StatusBadge status={incraLayer.downloadStatus} cacheState={incraLayer.cacheState} retryAfter={incraLayer.retryAfter} />}
-            </div>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            {incraLayer ? (
-              <>
-                <div className="space-y-2 text-sm">
-                  <div className="flex items-center justify-between">
-                    <span className="text-muted-foreground">Features:</span>
-                    <span className="font-medium flex items-center gap-1">
-                      <Database className="w-3 h-3" />
-                      {incraLayer.featureCount?.toLocaleString() || "—"}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-muted-foreground">Último download:</span>
-                    <span className="font-medium flex items-center gap-1">
-                      <Calendar className="w-3 h-3" />
-                      {formatDate(incraLayer.lastDownloadAt)}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-muted-foreground">Cache expira:</span>
-                    <span
-                      className={`font-medium ${
-                        isCacheExpired(incraLayer.cacheExpiresAt)
-                          ? "text-orange-500"
-                          : "text-green-600"
-                      }`}
-                    >
-                      {formatDate(incraLayer.cacheExpiresAt)}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="flex gap-2">
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="flex-1"
-                    onClick={() => handleForceUpdate("incra")}
-                    disabled={downloading === "incra"}
-                  >
-                    {downloading === "incra" ? (
-                      <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                    ) : (
-                      <RefreshCw className="w-4 h-4 mr-2" />
-                    )}
-                    Atualizar
-                  </Button>
-                </div>
-              </>
-            ) : (
-              <>
-                <p className="text-sm text-muted-foreground">
-                  Territórios quilombolas titulados pelo INCRA. Shapefile compactado (ZIP).
-                </p>
-                <Button
-                  className="w-full"
-                  onClick={handleDownloadIncra}
-                  disabled={downloading === "incra"}
-                >
-                  {downloading === "incra" ? (
-                    <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                  ) : (
-                    <Download className="w-4 h-4 mr-2" />
-                  )}
-                  Baixar Camada
-                </Button>
-              </>
-            )}
-          </CardContent>
-        </Card>
-
-        {/* IPHAN - Sítios Arqueológicos */}
-        <Card>
-          <CardHeader>
-            <div className="flex items-start justify-between">
-              <div>
-                <CardTitle className="flex items-center gap-2">
-                  <MapPin className="w-5 h-5 text-amber-600" />
-                  Sítios Arqueológicos
-                </CardTitle>
-                <CardDescription>IPHAN</CardDescription>
-              </div>
-              {iphanLayer && <StatusBadge status={iphanLayer.downloadStatus} cacheState={iphanLayer.cacheState} retryAfter={iphanLayer.retryAfter} />}
-            </div>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            {iphanLayer ? (
-              <>
-                <div className="space-y-2 text-sm">
-                  <div className="flex items-center justify-between">
-                    <span className="text-muted-foreground">Features:</span>
-                    <span className="font-medium flex items-center gap-1">
-                      <Database className="w-3 h-3" />
-                      {iphanLayer.featureCount?.toLocaleString() || "—"}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-muted-foreground">Último download:</span>
-                    <span className="font-medium flex items-center gap-1">
-                      <Calendar className="w-3 h-3" />
-                      {formatDate(iphanLayer.lastDownloadAt)}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-muted-foreground">Cache expira:</span>
-                    <span
-                      className={`font-medium ${
-                        isCacheExpired(iphanLayer.cacheExpiresAt)
-                          ? "text-orange-500"
-                          : "text-green-600"
-                      }`}
-                    >
-                      {formatDate(iphanLayer.cacheExpiresAt)}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="flex gap-2">
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="flex-1"
-                    onClick={() => handleForceUpdate("iphan")}
-                    disabled={downloading === "iphan"}
-                  >
-                    {downloading === "iphan" ? (
-                      <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                    ) : (
-                      <RefreshCw className="w-4 h-4 mr-2" />
-                    )}
-                    Atualizar
-                  </Button>
-                </div>
-              </>
-            ) : (
-              <>
-                <p className="text-sm text-muted-foreground">
-                  Sítios arqueológicos cadastrados no SICG/IPHAN. Mais de 30 mil sítios em todo o Brasil.
-                </p>
-                <Button
-                  className="w-full"
-                  onClick={handleDownloadIphan}
-                  disabled={downloading === "iphan"}
-                >
-                  {downloading === "iphan" ? (
-                    <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                  ) : (
-                    <Download className="w-4 h-4 mr-2" />
-                  )}
-                  Baixar Camada
-                </Button>
-              </>
-            )}
-          </CardContent>
-        </Card>
-
-        {/* OSM - Rodovias Federais */}
-        <Card>
-          <CardHeader>
-            <div className="flex items-start justify-between">
-              <div>
-                <CardTitle className="flex items-center gap-2">
-                  <MapPin className="w-5 h-5 text-blue-600" />
-                  Rodovias Federais
-                </CardTitle>
-                <CardDescription>OpenStreetMap</CardDescription>
-              </div>
-              {osmLayer && <StatusBadge status={osmLayer.downloadStatus} cacheState={osmLayer.cacheState} retryAfter={osmLayer.retryAfter} />}
-            </div>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            {osmLayer ? (
-              <>
-                <div className="space-y-2 text-sm">
-                  <div className="flex items-center justify-between">
-                    <span className="text-muted-foreground">Features:</span>
-                    <span className="font-medium flex items-center gap-1">
-                      <Database className="w-3 h-3" />
-                      {osmLayer.featureCount?.toLocaleString() || "—"}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-muted-foreground">Último download:</span>
-                    <span className="font-medium flex items-center gap-1">
-                      <Calendar className="w-3 h-3" />
-                      {formatDate(osmLayer.lastDownloadAt)}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-muted-foreground">Cache expira:</span>
-                    <span
-                      className={`font-medium ${
-                        isCacheExpired(osmLayer.cacheExpiresAt)
-                          ? "text-orange-500"
-                          : "text-green-600"
-                      }`}
-                    >
-                      {formatDate(osmLayer.cacheExpiresAt)}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="flex gap-2">
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="flex-1"
-                    onClick={() => handleForceUpdate("osm")}
-                    disabled={downloading === "osm"}
-                  >
-                    {downloading === "osm" ? (
-                      <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                    ) : (
-                      <RefreshCw className="w-4 h-4 mr-2" />
-                    )}
-                    Atualizar
-                  </Button>
-                </div>
-              </>
-            ) : (
-              <>
-                <p className="text-sm text-muted-foreground">
-                  Rodovias federais (BR-xxx) do Brasil via OpenStreetMap. Dados atualizados pela comunidade OSM.
-                </p>
-                <Button
-                  className="w-full"
-                  onClick={handleDownloadRodovias}
-                  disabled={downloading === "osm"}
-                >
-                  {downloading === "osm" ? (
-                    <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                  ) : (
-                    <Download className="w-4 h-4 mr-2" />
-                  )}
-                  Baixar Camada
-                </Button>
-              </>
-            )}
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Informações adicionais */}
-      <Card className="mt-6">
-        <CardHeader>
-          <CardTitle>Sobre as Camadas Base</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4 text-sm text-muted-foreground">
-          <p>
-            As camadas base são dados geoespaciais de fontes oficiais brasileiras, atualizados
-            automaticamente com sistema de cache inteligente:
+      <section className="space-y-6" aria-label="Catálogo de fontes">
+        <div>
+          <h2 className="text-xl font-semibold">Catálogo de fontes</h2>
+          <p className="text-sm text-muted-foreground">
+            Fontes cadastradas e bases oficiais num só catálogo. Cada fonte traz origem, cobertura,
+            tipo e diagnóstico verificável; nada é importado automaticamente.
           </p>
-          <ul className="list-disc list-inside space-y-1 ml-4">
-            <li>
-              <strong>FUNAI:</strong> Cache de 7 dias - Terras indígenas via WFS em SIRGAS 2000
-            </li>
-            <li>
-              <strong>INCRA:</strong> Cache de 30 dias - Terras quilombolas em shapefile
-            </li>
-            <li>
-              <strong>IPHAN:</strong> Cache de 14 dias - Sítios arqueológicos via WFS em SIRGAS 2000
-            </li>
-            <li>
-              <strong>OSM:</strong> Cache de 30 dias - Rodovias federais via Overpass API
-            </li>
-          </ul>
-          <p>
-            Todas as camadas são armazenadas em S3 e podem ser utilizadas em projetos e mapas
-            técnicos.
-          </p>
-        </CardContent>
-      </Card>
+        </div>
+
+        <MapConnectionsPanel />
+
+        <div className="space-y-4">
+          <h3 className="text-base font-semibold">Bases oficiais</h3>
+          <div className="space-y-6">
+            <IbgeSourceCard />
+            <InstitutionalSourcesCard />
+            <AneelSigaCard />
+            <FunaiOnlineSourceCard />
+          </div>
+        </div>
+
+        <div className="space-y-4">
+          <h3 className="text-base font-semibold">Camadas gerenciadas</h3>
+          <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
+            {renderManagedCard("funai", "Terras Indígenas", funaiLayer, handleDownloadFunai, "Terras indígenas demarcadas pela FUNAI via WFS. Dados em SIRGAS 2000 (EPSG:4674).")}
+            {renderManagedCard("incra", "Terras Quilombolas", incraLayer, handleDownloadIncra, "Territórios quilombolas titulados pelo INCRA. Shapefile compactado (ZIP).")}
+            {renderManagedCard("iphan", "Sítios Arqueológicos", iphanLayer, handleDownloadIphan, "Sítios arqueológicos cadastrados no SICG/IPHAN. Mais de 30 mil sítios em todo o Brasil.")}
+            {renderManagedCard("osm", "Rodovias Federais", osmLayer, handleDownloadRodovias, "Rodovias federais (BR-xxx) do Brasil via OpenStreetMap. Dados atualizados pela comunidade OSM.")}
+          </div>
+        </div>
+      </section>
     </div>
   );
 }
