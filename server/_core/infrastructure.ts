@@ -407,8 +407,23 @@ export async function createDatabaseBackup(): Promise<BackupResult> {
  * Lista backups disponíveis
  */
 export async function listBackups(): Promise<BackupResult[]> {
-  // TODO: Implementar listagem de backups do S3
-  return [];
+  // Lista o inventário real de backups recuperáveis (gravado por backupRouter),
+  // independente do destino (filesystem ou S3/R2). Leitura segura e sem segredos.
+  try {
+    const { listBackupInventories } = await import("../db");
+    const inventories = await listBackupInventories(50);
+    return inventories.map((inv) => ({
+      id: inv.backupId,
+      timestamp: inv.createdAt,
+      type: "full" as const,
+      size: Number(inv.archiveBytes ?? 0) + Number(inv.objectBytes ?? 0),
+      duration: 0,
+      status: inv.status === "complete" ? ("success" as const) : ("failed" as const),
+      location: inv.manifestKey,
+    }));
+  } catch {
+    return [];
+  }
 }
 
 /**

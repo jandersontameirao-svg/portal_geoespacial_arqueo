@@ -466,7 +466,7 @@ export const backupPolicies = mysqlTable("backup_policies", {
 export const backupInventories = mysqlTable("backup_inventories", {
   id: int("id").autoincrement().primaryKey(),
   backupId: varchar("backupId", { length: 64 }).notNull().unique(),
-  storageMode: mysqlEnum("storageMode", ["filesystem"]).notNull(),
+  storageMode: mysqlEnum("storageMode", ["filesystem", "s3"]).notNull(),
   status: mysqlEnum("status", ["complete", "incomplete", "expired", "purged"]).default("complete").notNull(),
   manifestKey: varchar("manifestKey", { length: 1024 }).notNull(),
   manifestChecksumKey: varchar("manifestChecksumKey", { length: 1024 }).notNull(),

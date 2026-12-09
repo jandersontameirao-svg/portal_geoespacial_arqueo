@@ -1,0 +1,1 @@
+ALTER TABLE `backup_inventories` MODIFY COLUMN `storageMode` enum('filesystem','s3') NOT NULL;

@@ -20,4 +20,27 @@ describe("runtime de backup recuperável", () => {
     expect(publicBackupAvailability(runtime)).not.toHaveProperty("sourceRoot");
     expect(publicBackupAvailability(runtime)).not.toHaveProperty("source");
   });
+
+  it("habilita o destino S3 com origem filesystem e credenciais completas", () => {
+    const runtime = getRecoverableBackupRuntime({
+      ARQUEO_BACKUP_STORE: "s3",
+      ARQUEO_BACKUP_SOURCE_FILESYSTEM_ROOT: "/var/lib/arqueo/files",
+      ARQUEO_BACKUP_S3_ENDPOINT: "https://acc.r2.cloudflarestorage.com",
+      ARQUEO_BACKUP_S3_BUCKET: "geoportal-backups",
+      ARQUEO_BACKUP_S3_ACCESS_KEY_ID: "AKIAEXAMPLE",
+      ARQUEO_BACKUP_S3_SECRET_ACCESS_KEY: "secretexample",
+    } as NodeJS.ProcessEnv);
+    expect(runtime).toMatchObject({ available: true, mode: "s3", targetRoot: "s3://geoportal-backups" });
+    expect(publicBackupAvailability(runtime)).not.toHaveProperty("target");
+  });
+
+  it("não habilita S3 sem credenciais completas", () => {
+    const runtime = getRecoverableBackupRuntime({
+      ARQUEO_BACKUP_STORE: "s3",
+      ARQUEO_BACKUP_SOURCE_FILESYSTEM_ROOT: "/var/lib/arqueo/files",
+      ARQUEO_BACKUP_S3_ENDPOINT: "https://acc.r2.cloudflarestorage.com",
+      ARQUEO_BACKUP_S3_BUCKET: "geoportal-backups",
+    } as NodeJS.ProcessEnv);
+    expect(runtime).toMatchObject({ available: false, mode: "unconfigured" });
+  });
 });

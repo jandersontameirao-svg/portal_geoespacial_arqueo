@@ -183,6 +183,13 @@
       "when": 1794916530421,
       "tag": "0025_studio_plants",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "5",
+      "when": 1796838381290,
+      "tag": "0026_tense_strong_guy",
+      "breakpoints": true
     }
   ]
 }

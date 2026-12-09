@@ -53,7 +53,7 @@ export const backupRouter = router({
     const restoreVerifiedAt = archive.manifest.completeness === "complete" ? new Date() : null;
     if (restoreVerifiedAt) await restoreLocalFilesystemArchive({ backupId: backup.manifest.backupId, store: runtime.target });
     const inventoryId = await db.createBackupInventory({
-      backupId: backup.manifest.backupId, storageMode: "filesystem", status: summary.completeness,
+      backupId: backup.manifest.backupId, storageMode: runtime.mode, status: summary.completeness,
       manifestKey: archive.manifestKey, manifestChecksumKey: archive.manifestChecksumKey,
       manifestSha256: backup.manifest.integrity.payloadSha256, artifactSha256: archive.manifest.artifact.sha256,
       archiveBytes: archive.archiveBytes, objectBytes: archive.objectBytes, totalRecords: summary.totalRecords,
