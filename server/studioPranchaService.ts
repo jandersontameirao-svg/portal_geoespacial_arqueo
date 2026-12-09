@@ -37,7 +37,7 @@ type Shape = { type: string; coordinates: any };
 type Feature = { geometry: Shape; properties?: Record<string, unknown> | null };
 export type RenderLayer = { id?: number; name: string; layerData: { features: Feature[] }; defaultStyle?: { color?: string; weight?: number; fillOpacity?: number } | null };
 export type Sheet = { center: Point; scale: number; number?: number; total?: number; grid?: number };
-export type RenderOptions = { paper?: Paper; orientation?: Orientation; title?: string; grid?: number; layout?: Layout; scale?: number; labels?: boolean; sheet?: Sheet; document?: any; index?: Sheet[]; background?: string; baseImages?: { principal?: string }; styles?: Record<number, StudioProductStyle>; marks?: { empresaImage?: string; empresaName?: string; clienteImage?: string; clienteName?: string } };
+export type RenderOptions = { paper?: Paper; orientation?: Orientation; title?: string; grid?: number; layout?: Layout; scale?: number; labels?: boolean; sheet?: Sheet; document?: any; index?: Sheet[]; background?: string; baseImages?: { principal?: string; brasil?: string; regional?: string }; styles?: Record<number, StudioProductStyle>; marks?: { empresaImage?: string; empresaName?: string; clienteImage?: string; clienteName?: string } };
 
 const xml = (s: string) => s.replace(/[<>&"]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;" }[c]!));
 
@@ -84,6 +84,19 @@ function studioEstados(): { geometry: Shape }[] {
   return estadosCache!;
 }
 const brazilProjection = proj4("EPSG:4326", "+proj=lcc +lat_1=-5 +lat_2=-25 +lat_0=-14 +lon_0=-54 +ellps=GRS80 +units=m +no_defs");
+
+// Geometria de um quadro de situação (encarte): centro/escala em unidades da
+// projeção, usada tanto no render quanto na busca do mapa-base, para que a
+// imagem Esri do encarte fique alinhada ao desenho dos limites/rota.
+function overviewGeom(proj: any, box: { w: number; h: number }, bbox: [number, number, number, number], factor: number) {
+  const [w, s, e, nth] = bbox;
+  const corners = ([[w, s], [w, nth], [e, s], [e, nth]] as Point[]).map((p) => proj.forward(p) as Point);
+  const xs = corners.map((c) => c[0]), ys = corners.map((c) => c[1]);
+  const left = Math.min(...xs), right = Math.max(...xs), bottom = Math.min(...ys), top = Math.max(...ys);
+  const headingH = Math.min(7, box.h * 0.2), height = box.h - headingH;
+  const scaleOv = Math.max(1, Math.ceil(Math.max((right - left) / box.w, (top - bottom) / height) * 1080 / factor));
+  return { cx: (left + right) / 2, cy: (bottom + top) / 2, scaleOv, headingH, height };
+}
 
 function lonLatBounds(layers: RenderLayer[]) {
   let west = Infinity, south = Infinity, east = -Infinity, north = -Infinity;
@@ -319,16 +332,14 @@ export function renderPrancha(layers: RenderLayer[], asPdf: boolean, options: Re
   const states = studioEstados();
   const padLon = Math.max(0.6, (lonLat.east - lonLat.west) * 0.6);
   const padLat = Math.max(0.6, (lonLat.north - lonLat.south) * 0.6);
-  const drawOverview = (heading2: string, box: Layout["brasil"], national: boolean) => {
+  const drawOverview = (heading2: string, box: Layout["brasil"], national: boolean, baseImg?: string) => {
     if (!box) return;
     const proj = national ? brazilProjection : projection;
-    const [w, s, e, nth] = national ? [-74, -34, -34, 6] : [lonLat.west - padLon, lonLat.south - padLat, lonLat.east + padLon, lonLat.north + padLat];
-    const corners = ([[w, s], [w, nth], [e, s], [e, nth]] as Point[]).map((p) => proj.forward(p) as Point);
-    const xs = corners.map((c) => c[0]), ys = corners.map((c) => c[1]);
-    const left = Math.min(...xs), right = Math.max(...xs), bottom = Math.min(...ys), top = Math.max(...ys);
-    const headingH = Math.min(7, box.h * 0.2), height = box.h - headingH;
-    const scaleOv = Math.max(1, Math.ceil(Math.max((right - left) / box.w, (top - bottom) / height) * 1080 / factor));
-    const cx = (left + right) / 2, cy = (bottom + top) / 2, headTop = box.y + headingH;
+    const bbox: [number, number, number, number] = national
+      ? [-74, -34, -34, 6]
+      : [lonLat.west - padLon, lonLat.south - padLat, lonLat.east + padLon, lonLat.north + padLat];
+    const { cx, cy, scaleOv, headingH, height } = overviewGeom(proj, box, bbox, factor);
+    const headTop = box.y + headingH;
     const project = ([lo, la]: Point): Point => {
       const [px, py] = proj.forward([lo, la]);
       return [box.x + box.w / 2 + (px - cx) * 1000 / (scaleOv * factor), headTop + height / 2 - (py - cy) * 1000 / (scaleOv * factor)];
@@ -337,14 +348,23 @@ export function renderPrancha(layers: RenderLayer[], asPdf: boolean, options: Re
     label(box.x + 1, box.y + headingH * 0.72, `${heading2} · 1:${scaleOv.toLocaleString("pt-BR")}`, Math.min(3.2, box.w / Math.max(8, heading2.length * 0.58), headingH * 0.7), true);
     rect(box.x, headTop, box.w, height, "#eef3f4");
     clip(box.x, headTop, box.w, height, () => {
-      if (states.length) drawFeatures(states as unknown as Feature[], project, "#a5aaa0", "#f3f0e7", 0.13);
-      if (national) { const [mx, my] = project([lonLat.lon, lonLat.lat]); rect(mx - 1, my - 1, 2, 2, "#a52932", "none"); }
-      else drawFeatures(features, project, "#a52932", "none", 0.4);
+      // Mapa real por trás do encarte (topográfico); sobre ele, só o contorno
+      // dos limites. Sem imagem (VPS sem internet), mantém o preenchimento claro.
+      if (baseImg) baseImage(baseImg, box.x, headTop, box.w, height);
+      if (states.length) drawFeatures(states as unknown as Feature[], project, baseImg ? "#5b6b7a" : "#a5aaa0", baseImg ? "none" : "#f3f0e7", baseImg ? 0.1 : 0.13);
+      if (national) {
+        const [mx, my] = project([lonLat.lon, lonLat.lat]);
+        rect(mx - 1.6, my - 1.6, 3.2, 3.2, "#ffffff", "none");
+        rect(mx - 1.1, my - 1.1, 2.2, 2.2, "#d21f2b", "none");
+      } else {
+        drawFeatures(features, project, "#ffffff", "none", 1.3, .9);
+        drawFeatures(features, project, "#d21f2b", "none", .7);
+      }
     });
     rect(box.x, headTop, box.w, height);
   };
-  drawOverview("Brasil", layout.brasil, true);
-  drawOverview("Região do empreendimento", layout.regional, false);
+  drawOverview("Brasil", layout.brasil, true, options.baseImages?.brasil);
+  drawOverview("Região do empreendimento", layout.regional, false, options.baseImages?.regional);
 
   // Legenda
   const legend = layout.legenda, rowHeight = legend.h / (layers.length + 1);
@@ -610,19 +630,44 @@ async function esriImage(service: string, projection: any, center: Point, widthM
   return pending;
 }
 
-/** Busca a imagem de fundo do quadro principal quando o fundo é uma base Esri. */
-export async function prepareBaseImages(layers: RenderLayer[], options: RenderOptions = {}): Promise<{ principal?: string }> {
-  const service = baseServicePath(options.background);
-  if (!service) return {};
+/**
+ * Mapas-base das imagens Esri: o quadro principal (quando o fundo é uma base
+ * Esri) e SEMPRE os dois encartes de situação (nacional e regional), que
+ * passam a trazer um mapa topográfico real em vez de um polígono bege vazio.
+ * Cada busca é independente e tolerante a falha (VPS sem internet cai no
+ * preenchimento claro). As falhas não derrubam as demais.
+ */
+export async function prepareBaseImages(layers: RenderLayer[], options: RenderOptions = {}): Promise<{ principal?: string; brasil?: string; regional?: string }> {
   const portrait = options.orientation === "portrait";
-  const frame = (options.layout ?? (portrait ? portraitLayout : defaultLayout)).principal;
+  const layout = options.layout ?? (portrait ? portraitLayout : defaultLayout);
   const { projection } = utmFor(layers);
-  const { center, scale } = options.sheet ?? mapView(projection, layers, frame, options);
   const factor = paperFactor(options.paper ?? "A2");
-  try {
-    const principal = await esriImage(service, projection, center, frame.w * scale * factor / 1000, frame.h * scale * factor / 1000, 750);
-    return { principal };
-  } catch {
-    return {};
+  const result: { principal?: string; brasil?: string; regional?: string } = {};
+
+  const service = baseServicePath(options.background);
+  if (service) {
+    const frame = layout.principal;
+    const { center, scale } = options.sheet ?? mapView(projection, layers, frame, options);
+    try {
+      result.principal = await esriImage(service, projection, center, frame.w * scale * factor / 1000, frame.h * scale * factor / 1000, 750);
+    } catch { /* VPS sem internet: usa o tom de fundo */ }
   }
+
+  // Encartes de situação: mapa topográfico real (ArcGIS), sempre.
+  const lonLat = lonLatBounds(layers);
+  const padLon = Math.max(0.6, (lonLat.east - lonLat.west) * 0.6);
+  const padLat = Math.max(0.6, (lonLat.north - lonLat.south) * 0.6);
+  const insetJobs: Array<["brasil" | "regional", any, Layout["brasil"], [number, number, number, number]]> = [
+    ["brasil", brazilProjection, layout.brasil, [-74, -34, -34, 6]],
+    ["regional", projection, layout.regional, [lonLat.west - padLon, lonLat.south - padLat, lonLat.east + padLon, lonLat.north + padLat]],
+  ];
+  await Promise.all(insetJobs.map(async ([key, proj, box, bbox]) => {
+    if (!box) return;
+    const g = overviewGeom(proj, box, bbox, factor);
+    try {
+      result[key] = await esriImage("World_Topo_Map", proj, [g.cx, g.cy], box.w * g.scaleOv * factor / 1000, g.height * g.scaleOv * factor / 1000, 420);
+    } catch { /* encarte sem imagem: usa o preenchimento claro */ }
+  }));
+
+  return result;
 }
