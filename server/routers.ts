@@ -38,6 +38,8 @@ import { getSessionCookieOptions } from "./_core/cookies";
 import { sdk } from "./_core/sdk";
 import { verifyPassword, DUMMY_PASSWORD_HASH } from "./_core/password";
 import * as OTPLib from "otplib";
+import { consumeBackupCode, serializeHashes } from "./mfaBackupCodes";
+import { invitationEmail, sendMail } from "./mailer";
 import { systemRouter } from "./_core/systemRouter";
 import { publicProcedure, protectedProcedure, router } from "./_core/trpc";
 import { TRPCError } from "@trpc/server";
@@ -54,9 +56,9 @@ import { requireProjectAccess, requireProjectEditor } from "./projectAccess";
 // Nunca devolver hash de senha nem segredo de MFA pela API. Mantém os demais
 // campos (inclui mfaEnabled, que a UI usa) intactos.
 function toSafeUser<
-  T extends { passwordHash?: unknown; mfaSecret?: unknown }
->(user: T): Omit<T, "passwordHash" | "mfaSecret"> {
-  const { passwordHash: _passwordHash, mfaSecret: _mfaSecret, ...safe } = user;
+  T extends { passwordHash?: unknown; mfaSecret?: unknown; mfaBackupCodes?: unknown }
+>(user: T): Omit<T, "passwordHash" | "mfaSecret" | "mfaBackupCodes"> {
+  const { passwordHash: _passwordHash, mfaSecret: _mfaSecret, mfaBackupCodes: _mfaBackupCodes, ...safe } = user;
   return safe;
 }
 
@@ -135,6 +137,8 @@ const authRouter = router({
         password: z.string().min(1),
         // Código TOTP de 6 dígitos, exigido somente quando o usuário tem MFA ativo.
         totp: z.string().length(6).optional(),
+        // Alternativa ao TOTP: um código de backup de uso único (recuperação).
+        backupCode: z.string().min(4).optional(),
       })
     )
     .mutation(async ({ ctx, input }) => {
@@ -157,18 +161,28 @@ const authRouter = router({
         throw invalid();
       }
 
-      // Segundo fator, quando ativo para a conta.
+      // Segundo fator, quando ativo para a conta. Aceita TOTP ou, como
+      // recuperação, um código de backup de uso único (consumido ao usar).
       if (user.mfaEnabled) {
-        if (!input.totp) {
+        if (!input.totp && !input.backupCode) {
           throw new TRPCError({
             code: "UNAUTHORIZED",
             message: "MFA_REQUIRED",
           });
         }
         const totpOk =
+          !!input.totp &&
           !!user.mfaSecret &&
           OTPLib.verify({ token: input.totp, secret: user.mfaSecret });
-        if (!totpOk) {
+        let backupOk = false;
+        if (!totpOk && input.backupCode) {
+          const consumed = consumeBackupCode(user.mfaBackupCodes, input.backupCode);
+          if (consumed.matched) {
+            await db.setUserMfaBackupCodes(user.id, serializeHashes(consumed.remainingHashes));
+            backupOk = true;
+          }
+        }
+        if (!totpOk && !backupOk) {
           throw new TRPCError({ code: "UNAUTHORIZED", message: "Código MFA inválido" });
         }
       }
@@ -262,13 +276,15 @@ const invitationsRouter = router({
         ctx.req
       );
 
-      // TODO: Enviar e-mail com link de convite
       const inviteLink = `${process.env.VITE_OAUTH_PORTAL_URL || ''}/invite/${token}`;
+      const mail = invitationEmail(inviteLink, input.role);
+      const sent = await sendMail({ to: input.email, subject: mail.subject, html: mail.html, text: mail.text });
 
       return {
         success: true,
         inviteLink,
         expiresAt,
+        emailSent: sent.sent,
       };
     }),
 
@@ -315,11 +331,11 @@ const invitationsRouter = router({
         ctx.req
       );
 
-      // TODO: Enviar email com novo link de convite
-      // const inviteLink = `${process.env.FRONTEND_URL}/accept-invite?token=${newToken}`;
-      // await sendEmail(invitation.email, "Convite Reenviado", inviteLink);
+      const inviteLink = `${process.env.VITE_OAUTH_PORTAL_URL || ''}/invite/${newToken}`;
+      const mail = invitationEmail(inviteLink, invitation.role);
+      const sent = await sendMail({ to: invitation.email, subject: mail.subject, html: mail.html, text: mail.text });
 
-      return { success: true, token: newToken };
+      return { success: true, token: newToken, inviteLink, emailSent: sent.sent };
     }),
 
   // Cancelar convite (apenas admin)

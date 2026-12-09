@@ -149,6 +149,14 @@ export async function setUserPassword(userId: number, passwordHash: string) {
 
   await db.update(users).set({ passwordHash }).where(eq(users.id, userId));
 }
+
+/** Persiste os hashes (JSON) dos códigos de backup do MFA; null limpa todos. */
+export async function setUserMfaBackupCodes(userId: number, hashesJson: string | null) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+
+  await db.update(users).set({ mfaBackupCodes: hashesJson }).where(eq(users.id, userId));
+}
 export async function getUserById(id: number) {
   const db = await getDb();
   if (!db) return undefined;

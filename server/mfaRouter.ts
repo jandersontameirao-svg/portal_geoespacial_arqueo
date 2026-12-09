@@ -2,10 +2,11 @@ import { protectedProcedure, router } from "./_core/trpc";
 import { z } from "zod";
 import * as OTPLib from "otplib";
 import QRCode from "qrcode";
-import { getDb } from "./db";
+import { getDb, setUserMfaBackupCodes } from "./db";
 import { users } from "../drizzle/schema";
 import { eq } from "drizzle-orm";
 import { TRPCError } from "@trpc/server";
+import { consumeBackupCode, generateBackupCodes, parseHashes, serializeHashes } from "./mfaBackupCodes";
 
 /**
  * Router de MFA (Multi-Factor Authentication)
@@ -129,9 +130,10 @@ export const mfaRouter = router({
       
       await db
         .update(users)
-        .set({ 
+        .set({
           mfaEnabled: false,
-          mfaSecret: null 
+          mfaSecret: null,
+          mfaBackupCodes: null,
         })
         .where(eq(users.id, user.id));
 
@@ -175,17 +177,41 @@ export const mfaRouter = router({
       });
     }
 
-    // Gerar 10 códigos de backup aleatórios
-    const backupCodes = Array.from({ length: 10 }, () => {
-      return Math.random().toString(36).substring(2, 10).toUpperCase();
-    });
-
-    // TODO: Salvar códigos de backup no banco (hasheados)
-    // Por enquanto, apenas retornar para o usuário guardar
+    // Gerar códigos fortes (crypto) e guardar apenas os hashes (uso único).
+    // Gerar novos SUBSTITUI os anteriores — os códigos antigos param de valer.
+    const { codes, hashes } = generateBackupCodes();
+    await setUserMfaBackupCodes(user.id, serializeHashes(hashes));
 
     return {
-      codes: backupCodes,
-      message: "Guarde estes códigos em local seguro. Cada código pode ser usado apenas uma vez para recuperar acesso à sua conta.",
+      codes,
+      message: "Guarde estes códigos em local seguro. Cada código pode ser usado apenas uma vez para recuperar acesso à sua conta. Gerar novos códigos invalida os anteriores.",
     };
   }),
+
+  /**
+   * Quantos códigos de backup ainda restam (para a UI avisar quando acabarem).
+   */
+  backupCodesStatus: protectedProcedure.query(async ({ ctx }) => {
+    const db = await getDb();
+    if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Database not available" });
+    const [row] = await db.select({ mfaBackupCodes: users.mfaBackupCodes }).from(users).where(eq(users.id, ctx.user.id)).limit(1);
+    return { remaining: parseHashes(row?.mfaBackupCodes).length };
+  }),
+
+  /**
+   * Consome um código de backup (uso único). Serve para quem perdeu o
+   * autenticador confirmar identidade já autenticado por senha; também é usado
+   * no login como segundo fator alternativo.
+   */
+  consumeBackupCode: protectedProcedure
+    .input(z.object({ code: z.string().min(4) }))
+    .mutation(async ({ ctx, input }) => {
+      const db = await getDb();
+      if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Database not available" });
+      const [row] = await db.select({ mfaBackupCodes: users.mfaBackupCodes }).from(users).where(eq(users.id, ctx.user.id)).limit(1);
+      const result = consumeBackupCode(row?.mfaBackupCodes, input.code);
+      if (!result.matched) throw new TRPCError({ code: "BAD_REQUEST", message: "Código de backup inválido ou já utilizado." });
+      await setUserMfaBackupCodes(ctx.user.id, serializeHashes(result.remainingHashes));
+      return { success: true, remaining: result.remainingHashes.length };
+    }),
 });

@@ -21,6 +21,7 @@ export const users = mysqlTable("users", {
   role: mysqlEnum("role", ["admin", "editor", "client"]).default("client").notNull(),
   mfaEnabled: boolean("mfaEnabled").default(false).notNull(),
   mfaSecret: varchar("mfaSecret", { length: 255 }),
+  mfaBackupCodes: text("mfaBackupCodes"),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
   lastSignedIn: timestamp("lastSignedIn").defaultNow().notNull(),

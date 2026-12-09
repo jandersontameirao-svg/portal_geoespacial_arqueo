@@ -67,7 +67,7 @@ describe("MFA Router", () => {
     
     expect(result).toHaveProperty("codes");
     expect(result.codes).toHaveLength(10);
-    expect(result.codes[0]).toHaveLength(8); // Códigos de 8 caracteres
+    expect(result.codes[0]).toHaveLength(10); // Códigos hex de 10 caracteres (crypto)
   });
 
   it("deve rejeitar desativação sem MFA ativo", async () => {
