@@ -56,26 +56,6 @@ export default function Users() {
   const [changeRoleDialog, setChangeRoleDialog] = useState(false);
   const [newRole, setNewRole] = useState<string>("");
 
-  // Verificar se é admin
-  if (user?.role !== "admin") {
-    return (
-      <div className="min-h-screen bg-slate-50 dark:bg-slate-900 flex items-center justify-center">
-        <Card className="max-w-md">
-          <CardContent className="pt-6 text-center">
-            <Shield className="w-12 h-12 mx-auto text-red-500 mb-4" />
-            <h2 className="text-xl font-bold mb-2">Acesso Restrito</h2>
-            <p className="text-slate-500 mb-4">
-              Esta página é restrita a administradores.
-            </p>
-            <Link href="/">
-              <Button>Voltar ao Início</Button>
-            </Link>
-          </CardContent>
-        </Card>
-      </div>
-    );
-  }
-
   // Query para listar usuários
   const { data: usersList, isLoading, refetch } = trpc.admin.listUsers.useQuery();
 
@@ -138,6 +118,27 @@ export default function Users() {
     const matchesRole = roleFilter === "all" || u.role === roleFilter;
     return matchesSearch && matchesRole;
   });
+
+  // Verificar se é admin — DEPOIS de todos os hooks, para não variar a
+  // contagem de hooks entre renders (evita o React error #310).
+  if (user?.role !== "admin") {
+    return (
+      <div className="min-h-screen bg-slate-50 dark:bg-slate-900 flex items-center justify-center">
+        <Card className="max-w-md">
+          <CardContent className="pt-6 text-center">
+            <Shield className="w-12 h-12 mx-auto text-red-500 mb-4" />
+            <h2 className="text-xl font-bold mb-2">Acesso Restrito</h2>
+            <p className="text-slate-500 mb-4">
+              Esta página é restrita a administradores.
+            </p>
+            <Link href="/">
+              <Button>Voltar ao Início</Button>
+            </Link>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-900">
