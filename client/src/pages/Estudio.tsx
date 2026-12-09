@@ -33,7 +33,7 @@ type StudioModel = {
 // "produto salvo".
 const STUDIO_MODELS: StudioModel[] = [
   // Empreendimento
-  { id: "emp-localizacao", grupo: "Empreendimento", nome: "Localização do empreendimento", camadas: "ADA/eixo, AID, AII, limites", config: { paper: "A3", orientation: "landscape", background: "cartografico", grid: 25000 } },
+  { id: "emp-localizacao", grupo: "Empreendimento", nome: "Localização do empreendimento", camadas: "ADA/eixo, AID, AII, limites", config: { paper: "A3", orientation: "landscape", background: "esri-imagery", grid: 25000 } },
   { id: "emp-influencia", grupo: "Empreendimento", nome: "Áreas de influência (ADA/AID/AII)", camadas: "ADA, AID, AII, municípios", config: { paper: "A3", orientation: "landscape", background: "claro", grid: 25000 } },
   { id: "emp-detalhe", grupo: "Empreendimento", nome: "Detalhe de trecho da LT", camadas: "eixo/ADA, seccionamentos, SE", config: { paper: "A3", orientation: "landscape", background: "esri-imagery", grid: 10000 } },
   // Meio físico
@@ -66,7 +66,7 @@ export default function Estudio({ projectId: projectIdProp }: { projectId?: numb
   const [grid, setGrid] = useState(25000);
   // D07 — escala principal explícita e ajustável; "" = automática (backend decide).
   const [scale, setScale] = useState<number | "">("");
-  const [background, setBackground] = useState<StudioBackground>("cartografico");
+  const [background, setBackground] = useState<StudioBackground>("esri-imagery");
   const [layerIds, setLayerIds] = useState<number[]>([]);
   const [layout, setLayout] = useState<Layout>(defaultLayout);
   const [marks, setMarks] = useState<{ empresa?: number; cliente?: number }>({});
@@ -116,7 +116,7 @@ export default function Estudio({ projectId: projectIdProp }: { projectId?: numb
     setOrientation(config?.orientation ?? "landscape");
     setGrid(config?.grid ?? 25000);
     setScale(typeof config?.scale === "number" ? config.scale : "");
-    setBackground(config?.background ?? "cartografico");
+    setBackground(config?.background ?? "esri-imagery");
     setLayerIds(Array.isArray(config?.layerIds) ? config!.layerIds! : []);
     setLayout(config?.layout ?? defaultLayout);
     setMarks(config?.marks ?? {});
