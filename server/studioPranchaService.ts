@@ -271,14 +271,17 @@ export function renderPrancha(layers: RenderLayer[], asPdf: boolean, options: Re
     if (options.baseImages?.principal) baseImage(options.baseImages.principal, frame.x, frame.y, frame.w, frame.h);
     // Halo claro sob as feições: realça linhas/pontos/limites sobre qualquer
     // fundo (base Esri ou tom cartográfico), melhorando muito a legibilidade.
+    // Traço do mapa principal bem visível: piso de espessura maior para as
+    // feições (linhas/limites) se destacarem sobre a base, com halo branco largo.
+    const mainWidth = (s: ReturnType<typeof resolveStyle>) => Math.max(s.width, .9);
     for (const layer of layers) {
       const s = resolveStyle(layer);
-      drawFeatures(layer.layerData.features, main, "#ffffff", "none", s.width + .6, .85,
-        { symbol: s.symbol, sizeMm: (s.sizeMm ?? 1.1) + .5, fill: "#ffffff" });
+      drawFeatures(layer.layerData.features, main, "#ffffff", "none", mainWidth(s) + 1.1, .9,
+        { symbol: s.symbol, sizeMm: (s.sizeMm ?? 1.1) + .7, fill: "#ffffff" });
     }
     for (const layer of layers) {
       const s = resolveStyle(layer);
-      drawFeatures(layer.layerData.features, main, s.stroke, s.fill, Math.max(s.width, .4), s.opacity,
+      drawFeatures(layer.layerData.features, main, s.stroke, s.fill, mainWidth(s), s.opacity,
         { symbol: s.symbol, sizeMm: s.sizeMm, fill: s.pointFill });
     }
   });
