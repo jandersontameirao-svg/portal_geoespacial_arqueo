@@ -11,9 +11,44 @@ import { toast } from "sonner";
 export default function Security() {
   const [verificationCode, setVerificationCode] = useState("");
   const [disableCode, setDisableCode] = useState("");
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
 
   // Queries
   const { data: mfaStatus, refetch: refetchStatus } = trpc.mfa.getStatus.useQuery();
+
+  const changePassword = trpc.auth.changePassword.useMutation({
+    onSuccess: () => {
+      toast.success("Senha Alterada", {
+        description: "Sua senha foi atualizada com sucesso.",
+      });
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+    },
+    onError: (error) => {
+      toast.error("Erro ao Alterar Senha", {
+        description: error.message,
+      });
+    },
+  });
+
+  const handleChangePassword = () => {
+    if (newPassword.length < 8) {
+      toast.error("Senha Inválida", {
+        description: "A nova senha deve ter ao menos 8 caracteres.",
+      });
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      toast.error("Confirmação Incorreta", {
+        description: "A nova senha e a confirmação não coincidem.",
+      });
+      return;
+    }
+    changePassword.mutate({ currentPassword, newPassword });
+  };
   
   // Mutations
   const setupMFA = trpc.mfa.setupMFA.useMutation();
@@ -105,6 +140,62 @@ export default function Security() {
         <Shield className="w-8 h-8 text-primary" />
         <h1 className="text-3xl font-bold">Segurança</h1>
       </div>
+
+      {/* Alterar Senha */}
+      <Card className="mb-6">
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <Key className="w-5 h-5" />
+            Alterar Senha
+          </CardTitle>
+          <CardDescription>
+            Defina uma nova senha de acesso. Recomendado no primeiro acesso.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="space-y-2">
+            <Label htmlFor="currentPassword">Senha atual</Label>
+            <Input
+              id="currentPassword"
+              type="password"
+              autoComplete="current-password"
+              value={currentPassword}
+              onChange={(e) => setCurrentPassword(e.target.value)}
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="newPassword">Nova senha (mínimo 8 caracteres)</Label>
+            <Input
+              id="newPassword"
+              type="password"
+              autoComplete="new-password"
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="confirmPassword">Confirmar nova senha</Label>
+            <Input
+              id="confirmPassword"
+              type="password"
+              autoComplete="new-password"
+              value={confirmPassword}
+              onChange={(e) => setConfirmPassword(e.target.value)}
+            />
+          </div>
+          <Button
+            onClick={handleChangePassword}
+            disabled={
+              changePassword.isPending ||
+              !currentPassword ||
+              !newPassword ||
+              !confirmPassword
+            }
+          >
+            {changePassword.isPending ? "Alterando..." : "Alterar Senha"}
+          </Button>
+        </CardContent>
+      </Card>
 
       {/* Status do MFA */}
       <Card className="mb-6">

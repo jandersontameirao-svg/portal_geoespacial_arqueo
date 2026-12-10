@@ -36,7 +36,7 @@ import { atenaChatRouter } from "./atenaChatRouter";
 import { geoRouter } from "./geoRouter";
 import { getSessionCookieOptions } from "./_core/cookies";
 import { sdk } from "./_core/sdk";
-import { verifyPassword, DUMMY_PASSWORD_HASH } from "./_core/password";
+import { verifyPassword, hashPassword, DUMMY_PASSWORD_HASH } from "./_core/password";
 import * as OTPLib from "otplib";
 import { consumeBackupCode, serializeHashes } from "./mfaBackupCodes";
 import { invitationEmail, sendMail } from "./mailer";
@@ -238,6 +238,55 @@ const authRouter = router({
     
     return { success: true } as const;
   }),
+
+  // Troca da própria senha pelo usuário autenticado. Exige a senha atual
+  // (reautenticação) e aplica a nova, reaproveitando o hash scrypt do login.
+  changePassword: protectedProcedure
+    .input(
+      z.object({
+        currentPassword: z.string().min(1),
+        newPassword: z.string().min(8, "A nova senha deve ter ao menos 8 caracteres"),
+      })
+    )
+    .mutation(async ({ ctx, input }) => {
+      const user = ctx.user;
+
+      if (!user.passwordHash) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: "Esta conta não possui senha definida.",
+        });
+      }
+
+      const ok = await verifyPassword(input.currentPassword, user.passwordHash);
+      if (!ok) {
+        throw new TRPCError({ code: "UNAUTHORIZED", message: "Senha atual incorreta" });
+      }
+
+      if (input.newPassword === input.currentPassword) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: "A nova senha deve ser diferente da atual.",
+        });
+      }
+
+      const newHash = await hashPassword(input.newPassword);
+      await db.setUserPassword(user.id, newHash);
+
+      await logAudit(
+        user.id,
+        user.email || undefined,
+        user.name || undefined,
+        "auth.password_changed",
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        ctx.req
+      );
+
+      return { success: true } as const;
+    }),
 });
 
 // ============================================================================
