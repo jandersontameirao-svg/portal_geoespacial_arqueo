@@ -1,6 +1,6 @@
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
-import { eq, asc, and, inArray } from "drizzle-orm";
+import { eq, and, inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/mysql2";
 import type { Pool, RowDataPacket } from "mysql2";
 import { router, protectedProcedure } from "./_core/trpc";
@@ -57,10 +57,19 @@ export function withLayerHierarchyLock<T>(projectId: number, work: (database: Qu
 
 async function loadProjectLayers(projectId: number, database?: QueryDatabase) {
   const connection = database ?? await databaseOrThrow();
-  const query = connection.select().from(layers).where(eq(layers.projectId, projectId)).orderBy(asc(layers.sortOrder), asc(layers.id));
+  // Sem ORDER BY no SQL: a ordenação em memória evita o filesort do MySQL, que
+  // carrega as colunas selecionadas (inclusive layerData, com centenas de KB em
+  // camadas vetoriais) no sort_buffer e pode estourar com ER_OUT_OF_SORTMEMORY.
+  const query = connection.select().from(layers).where(eq(layers.projectId, projectId));
   // TiDB snapshot reads retain start_ts even after waiting for the anchor.
   // FOR UPDATE is a current read and must see the preceding writer's commit.
-  return database ? query.for("update") : query;
+  const rows = await (database ? query.for("update") : query);
+  return rows.sort((a, b) => {
+    const sa = a.sortOrder ?? 0;
+    const sb = b.sortOrder ?? 0;
+    if (sa !== sb) return sa - sb;
+    return (a.id ?? 0) - (b.id ?? 0);
+  });
 }
 
 type LayerRow = Awaited<ReturnType<typeof loadProjectLayers>>[number];

@@ -511,8 +511,15 @@ export async function getLayersByProject(projectId: number) {
   const db = await getDb();
   if (!db) return [];
 
-  return await db.select().from(layers).where(eq(layers.projectId, projectId))
-    .orderBy(desc(layers.createdAt));
+  // Sem ORDER BY no SQL: a ordenação em memória evita o filesort do MySQL, que
+  // carrega as colunas selecionadas (inclusive layerData, que pode ter centenas
+  // de KB em camadas vetoriais) no sort_buffer e estoura com ER_OUT_OF_SORTMEMORY.
+  const rows = await db.select().from(layers).where(eq(layers.projectId, projectId));
+  return rows.sort((a, b) => {
+    const ta = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+    const tb = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+    return tb - ta;
+  });
 }
 
 export async function getLayerById(id: number) {
